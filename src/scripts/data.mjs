@@ -14,6 +14,7 @@ import { ENH_VALUES } from '../data/enh-values.mjs';
 import { HOMEBREW_ABILITIES, HOMEBREW_MATERIAL_IDS, HOMEBREW_MATERIAL_TRAITS } from '../data/homebrew.mjs';
 import { MATERIAL_TRAITS } from '../data/material-traits.mjs';
 import { showHomebrew } from './settings.mjs';
+import { MASTERWORK_COST, itemKind } from './config.mjs';
 
 /** @typedef {import('../data/weapon-abilities.mjs').WEAPON_ABILITIES[number]} Ability */
 
@@ -87,20 +88,32 @@ export function categoryLabel(cat, loc) {
  * Abilities offered in a category bucket, for a picker. Homebrew entries are
  * omitted unless the setting allows them — the catalogs themselves stay complete,
  * so an ability already applied to an item still resolves.
+ * @param {string|null} [group] keep only abilities whose catalog `groups` include it
+ *   (`'ammunition'` for ammo, see config.catalogGroup). An entry with no `groups` stays.
  */
-export function abilitiesInCategory(cat, kind = 'weapon') {
+export function abilitiesInCategory(cat, kind = 'weapon', group = null) {
   const all = CATALOGS[kind] ?? [];
-  const visible = showHomebrew() ? all : all.filter((a) => a.homebrew !== true);
+  const visible = all.filter((a) => (showHomebrew() || a.homebrew !== true)
+    && (!group || !Array.isArray(a.groups) || a.groups.includes(group)));
   if (cat === 'all') return visible;
   if (cat === 'fixed') return visible.filter((a) => a.costType === 'fixed');
   const bonus = Number(cat);
   return visible.filter((a) => a.costType === 'bonus' && a.bonus === bonus);
 }
 
+/**
+ * The pricing table a kind uses: shields are priced off the armor table (RAW: shields
+ * use armor enhancement costs), ammunition off the weapon table.
+ */
+export function priceTable(kind = 'weapon') {
+  if (kind === 'shield') return 'armor';
+  if (kind === 'ammo') return 'weapon';
+  return kind;
+}
+
 /** The enhancement-value price band for a given total equivalent. */
 export function enhBandCost(totalEquivalent, kind = 'weapon') {
-  // Shields are priced off the armor table (RAW: shields use armor enhancement costs).
-  const tableKey = kind === 'shield' ? 'armor' : kind;
+  const tableKey = priceTable(kind);
   const table = ENH_VALUES.enhValues[tableKey] ?? ENH_VALUES.enhValues.weapon;
   if (totalEquivalent <= 0) return 0;
   const idx = Math.min(totalEquivalent, table.length) - 1;
@@ -108,7 +121,8 @@ export function enhBandCost(totalEquivalent, kind = 'weapon') {
 }
 
 export function masterworkBaseCost(kind = 'weapon') {
-  const tableKey = kind === 'shield' ? 'armor' : kind;
+  if (kind === 'ammo') return MASTERWORK_COST.ammo;
+  const tableKey = priceTable(kind);
   return ENH_VALUES.masterworkCost[tableKey] ?? ENH_VALUES.masterworkCost.weapon;
 }
 
@@ -139,9 +153,20 @@ export function isHomebrewMaterial(mat) {
   return HOMEBREW_MATERIAL_IDS.has(mat?.id ?? mat?._id ?? mat);
 }
 
+/**
+ * Whether a material can be ammunition. PF1's `isAllowed` has no case for loot, so this
+ * stands in for it: a material with its own per-piece ammunition price, or one allowed
+ * on ranged weapons (cold iron, priced as a multiplier). DESIGN.md §14.3
+ */
+function allowedForAmmo(mat) {
+  if (mat.basic) return false;
+  return (mat.price?.ammunition ?? 0) > 0 || mat.allowed?.rangedWeapon === true;
+}
+
 /** Shared visibility rule for both material selectors. */
 function materialVisible(mat, item) {
   if (isHomebrewMaterial(mat) && !showHomebrew()) return false;
+  if (itemKind(item) === 'ammo') return allowedForAmmo(mat);
   try {
     return mat.isAllowed(item);
   } catch (_e) {

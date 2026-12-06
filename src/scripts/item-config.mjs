@@ -115,12 +115,31 @@ export function getAppliedAbilities(item) {
   const applied = item?.getFlag(MODULE_ID, FLAGS.applied);
   const arr = Array.isArray(applied?.abilities) ? applied.abilities : [];
   // `kind` was added when armor landed; snapshots written before that are weapons.
-  const fallback = itemKind(item) ?? 'weapon';
+  const kind = itemKind(item);
+  const fallback = kind && kind !== 'ammo' ? kind : 'weapon';
   return arr
     .map((a) => (typeof a === 'string'
       ? { key: a, kind: fallback, params: {} }
       : { key: a?.key, kind: a?.kind ?? fallback, params: a?.params ?? {} }))
     .filter((a) => a.key);
+}
+
+/**
+ * An ammunition item's applied enhancement bonus, masterwork and materials, or null.
+ * Loot has no native fields for any of them, so Apply keeps them in the applied
+ * snapshot and the engine reads them when the ammo is fired. DESIGN.md §14.4
+ * @returns {{ enh: number, masterwork: boolean, materialKey: string, addonKey: string }|null}
+ */
+export function getAppliedAmmo(item) {
+  if (itemKind(item) !== 'ammo') return null;
+  const a = item.getFlag(MODULE_ID, FLAGS.applied)?.ammo;
+  if (!a) return null;
+  return {
+    enh: Math.max(0, Number(a.enh) || 0),
+    masterwork: a.masterwork === true,
+    materialKey: a.materialKey || '',
+    addonKey: a.addonKey || '',
+  };
 }
 
 /**
@@ -236,7 +255,6 @@ export async function applyToItem(item) {
   const update = {
     system: {
       price: d.price,
-      masterwork: d.masterwork,
       weight: { value: d.weight },
       hardness: d.hardness,
       hp: { base: d.hpBase },
@@ -248,11 +266,21 @@ export async function applyToItem(item) {
 
   // The enhancement bonus lives in a different place per kind. For a shield it is
   // an AC bonus only: it is deliberately NOT carried into the bash attack, which
-  // needs its own weapon enchantment (see config.catalogKinds).
+  // needs its own weapon enchantment (see config.catalogKinds). Loot has no field for
+  // it, nor for masterwork or material, so ammunition keeps all three in the applied
+  // snapshot; writing a native `masterwork` there would also double up with
+  // roll-bonuses, which reads it off ammo. §14.4
+  if (kind === 'ammo') {
+    update.flags[MODULE_ID][FLAGS.applied].ammo = {
+      enh: d.enh, masterwork: d.masterwork, materialKey: d.materialKey, addonKey: d.addonKey,
+    };
+  } else {
+    update.system.masterwork = d.masterwork;
+  }
   if (kind === 'weapon') {
     update.system.enh = d.enh > 0 ? d.enh : null;
     update.system.material = material;
-  } else {
+  } else if (kind !== 'ammo') {
     // Armor and shields keep their material under `system.armor`. Earlier versions
     // wrote `system.material`, which PF1's getter falls back to; drop that stray copy.
     update.system.armor = { enh: d.enh, value: d.armorValue, dex: d.maxDex, acp: d.acp, material };
@@ -271,7 +299,11 @@ export async function applyToItem(item) {
   // We only rewrite the actions array when one of these is present now or was set by
   // a previous Apply (so removal clears cleanly). All three are weapon-catalog
   // abilities, so only weapon-kind rows are consulted.
-  const weaponRows = appliedAbilities.filter((a) => a.kind === 'weapon');
+  //
+  // Ammunition gets none of the item-side writes in this function: its abilities act
+  // only through the engine when it is fired (§14.5). Its rows are left out here.
+  const effectRows = kind === 'ammo' ? [] : appliedAbilities;
+  const weaponRows = effectRows.filter((a) => a.kind === 'weapon');
   const ALIGN_MAP = { Holy: 'good', Unholy: 'evil', Anarchic: 'chaotic', Axiomatic: 'lawful' };
   const newAxes = [];
   for (const { key } of weaponRows) {
@@ -294,7 +326,7 @@ export async function applyToItem(item) {
       if (t) newEffectNotes.push(t);
     }
   }
-  for (const { key, kind: k } of appliedAbilities) {
+  for (const { key, kind: k } of effectRows) {
     const flag = getHandler(key, k)?.booleanFlag;
     if (flag && !desiredFlags.includes(flag)) desiredFlags.push(flag);
   }
@@ -329,7 +361,7 @@ export async function applyToItem(item) {
   const cfg = { enh: d.enh, config, kind };
   const newChanges = [];
   const newContextNotes = [];
-  for (const { key, kind: k } of appliedAbilities) {
+  for (const { key, kind: k } of effectRows) {
     const h = getHandler(key, k);
     for (const ch of h?.itemChanges?.(cfg) ?? []) {
       newChanges.push({ _id: foundry.utils.randomID(), operator: 'add', priority: 0, value: 0, ...ch });
@@ -353,7 +385,7 @@ export async function applyToItem(item) {
   // edits to it), adds a missing one, and removes one whose ability is gone. Hand-made actions
   // carry no mark and are never touched.
   const wantActions = new Map();
-  for (const { key, kind: k } of appliedAbilities) {
+  for (const { key, kind: k } of effectRows) {
     const [data] = getHandler(key, k)?.itemActions?.(cfg) ?? [];
     if (data) wantActions.set(`${k}:${key}`, data);
   }

@@ -8,12 +8,12 @@
 // same methods — notably ckl-roll-bonuses, which OVERRIDEs `handleConditionals`.
 
 import { MODULE_ID, isSupported, itemKind } from './config.mjs';
-import { getAppliedAbilities } from './item-config.mjs';
+import { getAppliedAbilities, getAppliedAmmo } from './item-config.mjs';
 import { getHandler } from './ability-handlers.mjs';
 import { getAbility, getMaterial, materialTraits } from './data.mjs';
 import { getSingleTargetActor } from './conditions.mjs';
 import {
-  collectBypass, hasBypass, writeSnapshot, bypassFootnotes, clearBypassGrants,
+  collectBypass, collectAmmoBypass, hasBypass, writeSnapshot, bypassFootnotes, clearBypassGrants,
   patchApplyDamage as installApplyDamagePatches,
 } from './bypass.mjs';
 
@@ -111,6 +111,98 @@ function grantedAbilities(action) {
 }
 
 /**
+ * Whether a used item runs through this engine as the attacking item: any supported
+ * kind but ammunition, which is never the used item (it rides a launcher's attack,
+ * see the ammunition section below).
+ */
+function isEngineItem(item) {
+  return isSupported(item) && itemKind(item) !== 'ammo';
+}
+
+/* --------------------------------------------------------------------------
+ * Ammunition — DESIGN.md §14
+ *
+ * PF1 picks ammo per attack (`shared.attacks[i].ammo`), but the roll hooks only see
+ * the action and roll data. PF1 sets `rollData.attackCount` to the attack's index
+ * before rolling it, and the damage hook's deepClone keeps it, so the per-attack ammo
+ * ids are stamped onto `shared.rollData` just before the attacks are generated and
+ * looked up by that index.
+ * ------------------------------------------------------------------------ */
+
+/** `shared.rollData` key holding the attacks' ammo ids, in attack order. */
+const AMMO_KEY = '__pf1meAmmo';
+
+/** Stamp each attack's ammo id onto the use's roll data. Called before generateChatAttacks. */
+function stampAmmo(actionUse) {
+  const rollData = actionUse?.shared?.rollData;
+  const attacks = actionUse?.shared?.attacks;
+  if (!rollData || !Array.isArray(attacks)) return;
+  if (attacks.some((a) => a?.ammo?.id)) rollData[AMMO_KEY] = attacks.map((a) => a?.ammo?.id ?? null);
+  else delete rollData[AMMO_KEY];
+}
+
+/** An ammo item that carries applied magic, or null. */
+function magicAmmo(actor, id) {
+  const ammo = id ? actor?.items?.get(id) : null;
+  if (itemKind(ammo) !== 'ammo') return null;
+  return getAppliedAmmo(ammo) || getAppliedAbilities(ammo).length ? ammo : null;
+}
+
+/** The magic ammo the attack being rolled fired, or null. */
+function ammoForRoll(action, rollData) {
+  const ids = rollData?.[AMMO_KEY];
+  const index = rollData?.attackCount;
+  if (!Array.isArray(ids) || !Number.isInteger(index)) return null;
+  return magicAmmo(action?.actor, ids[index]);
+}
+
+/** Every distinct magic ammo a use fired, in attack order. */
+function ammoForUse(actionUse) {
+  const out = [];
+  for (const atk of actionUse?.shared?.attacks ?? []) {
+    const ammo = magicAmmo(actionUse.actor ?? actionUse.item?.actor, atk?.ammo?.id);
+    if (ammo && !out.includes(ammo)) out.push(ammo);
+  }
+  return out;
+}
+
+/**
+ * The ammo's weapon-catalog abilities that the launcher doesn't already supply. RAW the
+ * launcher's abilities carry to its ammunition, and two copies of one ability don't stack,
+ * so a flaming arrow from a flaming bow adds its fire once.
+ * @param {ItemPF} ammo
+ * @param {{key: string}[]} launcher  the launcher's active abilities
+ */
+function ammoAbilities(ammo, launcher = []) {
+  if (!ammo) return [];
+  const have = new Set(launcher.map((a) => a.key));
+  return getAppliedAbilities(ammo).filter((a) => (a.kind ?? 'weapon') === 'weapon' && !have.has(a.key));
+}
+
+/**
+ * The ammo's enhancement bonus (attack and damage) and masterwork (attack) as `enh`
+ * Changes. PF1 adds the launcher's enhancement and masterwork as `enh` Changes too, so
+ * its stacking keeps only the highest: RAW, ammunition's enhancement doesn't stack with
+ * the launcher's.
+ * @param {object} action
+ * @param {ItemPF} ammo
+ * @param {'attack'|'damage'} target
+ * @returns {object[]} ItemChange instances
+ */
+function ammoEnhChanges(action, ammo, target) {
+  const stats = getAppliedAmmo(ammo);
+  const Change = globalThis.pf1?.components?.ItemChange;
+  if (!stats || !Change || !WEAPON_ACTION_TYPES.has(action?.actionType)) return [];
+  const out = [];
+  const add = (value) => out.push(new Change({
+    formula: String(value), operator: 'add', target, type: 'enh', value, flavor: ammo.name,
+  }));
+  if (stats.enh > 0) add(stats.enh);
+  else if (target === 'attack' && stats.masterwork) add(1);
+  return out;
+}
+
+/**
  * Item's persisted abilities plus any transient grants for this action's use,
  * restricted to the weapon catalog — this engine's seams are all attack-time, and
  * armor/shield abilities are passive worn effects handled at Apply instead.
@@ -150,7 +242,31 @@ function bypassForUse(item, action) {
  */
 export function onPreDisplayActionUse(actionUse) {
   const bypass = bypassForUse(actionUse?.item, actionUse?.action);
-  if (hasBypass(bypass)) writeSnapshot(actionUse?.shared?.chatData, bypass);
+  writeSnapshot(actionUse?.shared?.chatData, bypass, ammoBypassByAttack(actionUse));
+}
+
+/**
+ * Each attack's ammo bypass, keyed by attack index: what the fired ammo's material,
+ * enhancement bonus and abilities defeat. Keyed by index because PF1 opens apply-damage
+ * for one attack of the card (`attackIndex`), and a full attack can fire mixed ammo.
+ * The index is the card's: `shared.chatAttacks` order, which is what PF1 numbers.
+ * @returns {Record<number, object>} empty when no attack fired magic ammo
+ */
+function ammoBypassByAttack(actionUse) {
+  const out = {};
+  const action = actionUse?.action;
+  const item = actionUse?.item;
+  const launcher = isEngineItem(item) ? activeAbilities(item, action) : [];
+  const target = getSingleTargetActor();
+  (actionUse?.shared?.chatAttacks ?? []).forEach((chatAttack, index) => {
+    const ammo = magicAmmo(item?.actor, chatAttack?.ammo?.id);
+    if (!ammo) return;
+    const b = collectAmmoBypass(ammo, getAppliedAmmo(ammo), ammoAbilities(ammo, launcher), {
+      item, action, actor: item?.actor, target,
+    });
+    if (hasBypass(b)) out[index] = b;
+  });
+  return out;
 }
 
 /** Install the apply-damage wrappers that consume that snapshot. Call once at setup. */
@@ -210,13 +326,20 @@ function intrinsicEnhChange(action, target) {
  */
 export function onPreDamageRoll(action, rollData, parts, changes) {
   const item = action?.item;
-  if (!isSupported(item) || !Array.isArray(parts)) return;
+  if (!item || !Array.isArray(parts)) return;
+  const own = isEngineItem(item);
+  const ammo = ammoForRoll(action, rollData);
+  if (!own && !ammo) return;
 
   // Added on every firing, like PF1's own enhancement bonus, so it's multiplied on a crit.
-  const enhChange = action.isHealing ? null : intrinsicEnhChange(action, 'damage');
-  if (enhChange && Array.isArray(changes)) changes.push(enhChange);
+  if (!action.isHealing && Array.isArray(changes)) {
+    const enhChange = own ? intrinsicEnhChange(action, 'damage') : null;
+    if (enhChange) changes.push(enhChange);
+    if (ammo) changes.push(...ammoEnhChanges(action, ammo, 'damage'));
+  }
 
-  const applied = activeAbilities(item, action);
+  const launcher = own ? activeAbilities(item, action) : [];
+  const applied = [...launcher, ...ammoAbilities(ammo, launcher)];
   if (!applied.length) return;
 
   // On a critical hit PF1 rolls the damage-bonus (critMult - 1) times, each firing
@@ -290,12 +413,19 @@ export function onPreDamageRoll(action, rollData, parts, changes) {
  */
 export function onPreAttackRoll(action, config, rollData, rollOptions, parts, changes) {
   const item = action?.item;
-  if (!isSupported(item)) return;
+  if (!item) return;
+  const own = isEngineItem(item);
+  const ammo = ammoForRoll(action, rollData);
+  if (!own && !ammo) return;
 
-  const enhChange = intrinsicEnhChange(action, 'attack');
-  if (enhChange && Array.isArray(changes)) changes.push(enhChange);
+  if (Array.isArray(changes)) {
+    const enhChange = own ? intrinsicEnhChange(action, 'attack') : null;
+    if (enhChange) changes.push(enhChange);
+    if (ammo) changes.push(...ammoEnhChanges(action, ammo, 'attack'));
+  }
 
-  const applied = activeAbilities(item, action);
+  const launcher = own ? activeAbilities(item, action) : [];
+  const applied = [...launcher, ...ammoAbilities(ammo, launcher)];
   if (!applied.length) return;
 
   const base = { item, action, actor: item.actor, rollData, target: getSingleTargetActor() };
@@ -355,7 +485,7 @@ function ensureDialogConditionals(action) {
  */
 export function onCreateActionUse(actionUse) {
   const item = actionUse?.item;
-  if (!isSupported(item)) return;
+  if (!isEngineItem(item)) return;
   const action = actionUse.action;
 
   ensureDialogConditionals(action);
@@ -379,9 +509,14 @@ export function onCreateActionUse(actionUse) {
  */
 function appendFootnotes(actionUse) {
   const item = actionUse?.item;
-  if (!isSupported(item)) return;
+  if (!item) return;
 
-  const applied = activeAbilities(item, actionUse.action);
+  // The launcher's abilities, then each fired ammo's that the launcher doesn't have.
+  const launcher = isEngineItem(item) ? activeAbilities(item, actionUse.action) : [];
+  const applied = [...launcher];
+  for (const ammo of ammoForUse(actionUse)) {
+    for (const a of ammoAbilities(ammo, applied)) applied.push(a);
+  }
   if (!applied.length) return;
 
   const footnotes = actionUse.shared?.templateData?.footnotes;
@@ -433,13 +568,20 @@ function appendBypassFootnotes(actionUse) {
 async function injectGrantedEffectNotes(chatAttack) {
   const action = chatAttack?.action;
   const item = action?.item;
-  if (!isSupported(item)) return;
+  if (!item) return;
+  const own = isEngineItem(item);
+
+  // Granted abilities, then the fired ammo's (§14.5). Applied launcher abilities already
+  // have their notes on the action, which is also why the ammo skips those keys.
+  const sources = own ? [...grantedAbilities(action)] : [];
+  const ammo = magicAmmo(item.actor, chatAttack.ammo?.id);
+  if (ammo) sources.push(...ammoAbilities(ammo, own ? activeAbilities(item, action) : []));
 
   const extra = [];
-  for (const { key } of grantedAbilities(action)) {
+  for (const { key } of sources) {
     const note = getHandler(key)?.effectNote;
     const text = typeof note === 'function' ? note() : note;
-    if (text) extra.push(text);
+    if (text && !extra.includes(text)) extra.push(text);
   }
   if (!extra.length) return;
 
@@ -464,7 +606,7 @@ async function injectGrantedEffectNotes(chatAttack) {
  */
 function displayDamageFormulas(action) {
   const item = action?.item;
-  if (!isSupported(item)) return [];
+  if (!isEngineItem(item)) return [];
   const out = [];
 
   // The material's enhancement bonus, less whatever enhancement the column already has.
@@ -555,6 +697,20 @@ export function patchActionUse() {
     }
     return result;
   });
+
+  // Each attack's ammo id onto shared.rollData, for the roll hooks (see stampAmmo).
+  if (globalThis.pf1?.actionUse?.ActionUse?.prototype?.generateChatAttacks) {
+    registerWrapper('pf1.actionUse.ActionUse.prototype.generateChatAttacks', async function (wrapped, ...args) {
+      try {
+        stampAmmo(this);
+      } catch (err) {
+        console.error('pf1-magic-equipment | ammo stamp failed', err);
+      }
+      return wrapped(...args);
+    });
+  } else {
+    console.error('pf1-magic-equipment | ActionUse.generateChatAttacks not found; magic ammunition disabled.');
+  }
 
   // ChatAttack.addEffectNotes builds a card's effect notes from the action/item; a
   // granted ability's effect-note enrichers aren't on the action, so append them here.

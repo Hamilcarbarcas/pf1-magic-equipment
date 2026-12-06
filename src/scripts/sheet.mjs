@@ -2,7 +2,7 @@
 // inject it after the enhancement field, and wire live-persisting controls, the
 // base-item drop zone, the cost readout, and the Apply button.
 
-import { MODULE_ID, isSupported, loc, MAX_ENH_EQUIVALENT, itemKind, catalogKinds } from './config.mjs';
+import { MODULE_ID, isSupported, loc, MAX_ENH_EQUIVALENT, itemKind, catalogKinds, catalogGroup } from './config.mjs';
 import { getMaterial, materialsForItem, addonMaterialsForItem } from './data.mjs';
 import { getConfig, setConfig, setBaseItem, clearBaseItem, getBaseCache, applyToItem, autoLinkBase } from './item-config.mjs';
 import { computeCost, computeAura } from './calc.mjs';
@@ -10,8 +10,10 @@ import { abilityPickerHtml, wireAbilityPicker } from './ability-picker.mjs';
 
 const gp = new Intl.NumberFormat();
 const gpSigned = new Intl.NumberFormat(undefined, { signDisplay: 'always' });
-const gpStr = (n) => `${gp.format(Math.round(n || 0))} gp`;
-const gpDelta = (n) => `${gpSigned.format(Math.round(n || 0))} gp`;
+// Two decimals: ammunition is priced per piece (an arrow is 0.05 gp). Whole prices print as before.
+const cents = (n) => Math.round((n || 0) * 100) / 100;
+const gpStr = (n) => `${gp.format(cents(n))} gp`;
+const gpDelta = (n) => `${gpSigned.format(cents(n))} gp`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** Render hook entry point. */
@@ -22,9 +24,9 @@ export function injectSection(app, html) {
 
   // The enhancement field lives in a different place per kind; anchor to whichever
   // this sheet has so the section lands in the same relative spot on all three.
-  const enhInput = root.querySelector('input[name="system.enh"], input[name="system.armor.enh"]');
-  const anchor = enhInput?.closest('.form-group');
-  if (!anchor) return; // enhancement field not present (unexpected) — bail quietly
+  // Ammunition has no enhancement field: anchor after its last ammo-only control.
+  const anchor = itemKind(item) === 'ammo' ? ammoAnchor(root) : enhAnchor(root);
+  if (!anchor) return; // field not present (unexpected) — bail quietly
 
   // Avoid double-injection on partial re-renders. Target our own item section
   // specifically — NOT the generic `.pf1me-section`, which the roll-bonuses bridge
@@ -41,6 +43,18 @@ export function injectSection(app, html) {
   if (editable) {
     autoLinkBase(item).catch((err) => console.error(`${MODULE_ID} | auto-linking the base item failed`, err));
   }
+}
+
+function enhAnchor(root) {
+  return root.querySelector('input[name="system.enh"], input[name="system.armor.enh"]')?.closest('.form-group') ?? null;
+}
+
+/** The loot sheet's ammo block: recovery chance, or Abundant when that hides it, or the ammo type. */
+function ammoAnchor(root) {
+  const field = root.querySelector('input[name="system.recoverChance"]')
+    ?? root.querySelector('input[name="system.abundant"]')
+    ?? root.querySelector('select[name="system.extraType"]');
+  return field?.closest('.form-group') ?? null;
 }
 
 /** Build the section element from the current config. */
@@ -80,11 +94,11 @@ function buildSection(item, editable) {
     </div>
 
     <div class="pf1me-enh form-group">
-      <label>${esc(loc(kind === 'weapon' ? 'PF1ME.Enh.Label' : 'PF1ME.Enh.LabelArmor'))}</label>
+      <label>${esc(loc(kind === 'armor' || kind === 'shield' ? 'PF1ME.Enh.LabelArmor' : 'PF1ME.Enh.Label'))}</label>
       <input type="number" class="pf1me-input" data-action="enh" min="0" max="10" step="1" value="${Number(cfg.enh) || 0}" ${disabled}/>
     </div>
 
-    ${abilityPickerHtml(cfg.abilities, `item-${item.id}`, editable, catalogKinds(kind))}
+    ${abilityPickerHtml(cfg.abilities, `item-${item.id}`, editable, catalogKinds(kind), { group: catalogGroup(kind) })}
 
     <div class="pf1me-material form-group">
       <label>${esc(loc('PF1ME.Material.Label'))}</label>
@@ -102,7 +116,8 @@ function buildSection(item, editable) {
     </div>
 
     ${costHtml(item, cfg, base)}
-    ${kind === 'weapon' ? '' : shieldBashHintHtml(kind)}
+    ${shieldBashHintHtml(kind)}
+    ${ammoHintHtml(kind)}
 
     <div class="pf1me-actions">
       <button type="button" class="pf1me-apply" data-action="apply" ${disabled}>
@@ -118,6 +133,12 @@ function buildSection(item, editable) {
 function shieldBashHintHtml(kind) {
   if (kind !== 'shield') return '';
   return `<p class="notes pf1me-hint">${esc(loc('PF1ME.Shield.BashHint'))}</p>`;
+}
+
+/** How magic ammunition is priced and how it combines with the launcher. */
+function ammoHintHtml(kind) {
+  if (kind !== 'ammo') return '';
+  return `<p class="notes pf1me-hint">${esc(loc('PF1ME.Ammo.Hint'))}</p>`;
 }
 
 function materialOptionsHtml(item, selected) {
@@ -271,6 +292,7 @@ function wireEvents(section, item, app, editable) {
     wireAbilityPicker(picker, {
       editable,
       kinds: catalogKinds(itemKind(item) ?? 'weapon'),
+      group: catalogGroup(itemKind(item)),
       getAbilities: () => getConfig(item).abilities,
       setAbilities: (abilities) => setConfig(item, { abilities }),
     });

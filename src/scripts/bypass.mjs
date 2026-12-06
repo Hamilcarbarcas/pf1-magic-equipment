@@ -293,22 +293,49 @@ export function collectBypass(abilities, ctx) {
   return out;
 }
 
+/**
+ * What one piece of fired ammunition defeats (DESIGN.md §14.6). PF1 reads materials,
+ * enhancement penetration and magic only off the launcher's action, so a cold iron
+ * arrow from a plain bow would otherwise count as plain. Built the way PF1 builds the
+ * launcher's in `ApplyDamage#_evaluateAttack`: the material and its `treatedAs`, any
+ * addon, what our traits table says it counts as, the materials its enhancement bonus
+ * penetrates as, magic for any enhancement, and each ability's own `bypass(ctx)`
+ * (Holy counts as good, and so on). It adds to the launcher's, never replaces it.
+ * @param {ItemPF} ammo
+ * @param {{enh: number, materialKey: string, addonKey: string}|null} stats  applied ammo stats
+ * @param {{key: string, params: object}[]} abilities  the ammo's abilities the launcher lacks
+ * @param {object} ctx  handler context
+ * @returns {BypassDescriptor}
+ */
+export function collectAmmoBypass(ammo, stats, abilities, ctx) {
+  const out = emptyBypass();
+  const reg = globalThis.pf1?.registry?.materials;
+  const materials = [];
+  for (const key of [stats?.materialKey, stats?.addonKey]) {
+    const mat = key ? reg?.get(key) : null;
+    if (!mat) continue;
+    materials.push(mat.id, ...(materialTraits(mat).countsAs ?? []));
+  }
+  const enh = stats?.enh ?? 0;
+  const penetration = globalThis.pf1?.config?.enhancementMaterialPenetration ?? {};
+  for (let i = 0; i <= enh; i++) materials.push(...(penetration[i] ?? []));
+  mergeBypass(out, { materials, magic: enh > 0 });
+
+  for (const { key, params } of abilities ?? []) {
+    mergeBypass(out, getHandler(key)?.bypass?.({ ...ctx, params }) ?? null);
+  }
+
+  if (hasBypass(out) && ammo?.name) out.sources.push(ammo.name);
+  return out;
+}
+
 /* --------------------------------------------------------------------------
  * Snapshot onto the chat message
  * ------------------------------------------------------------------------ */
 
-/**
- * Stamp the descriptor onto the outgoing chat message.
- *
- * Written with a DOTTED key, matching how PF1 itself sets `flags.core.canPopout` on
- * `shared.chatData`: assigning a nested `flags` object here would clobber that entry
- * when the create data is expanded.
- * @param {object} chatData  `actionUse.shared.chatData`
- * @param {BypassDescriptor} bypass
- */
-export function writeSnapshot(chatData, bypass) {
-  if (!chatData || !hasBypass(bypass)) return;
-  chatData[`flags.${MODULE_ID}.${BYPASS_FLAG}`] = {
+/** A descriptor as stored on the message. */
+function serializeBypass(bypass) {
+  return {
     materials: [...bypass.materials],
     magic: !!bypass.magic,
     ignoreAll: !!bypass.ignoreAll,
@@ -316,6 +343,27 @@ export function writeSnapshot(chatData, bypass) {
     overrides: (bypass.overrides ?? []).map((o) => ({ ...o })),
     sources: [...bypass.sources],
   };
+}
+
+/**
+ * Stamp the descriptor onto the outgoing chat message.
+ *
+ * Written with a DOTTED key, matching how PF1 itself sets `flags.core.canPopout` on
+ * `shared.chatData`: assigning a nested `flags` object here would clobber that entry
+ * when the create data is expanded.
+ *
+ * `byAttack` holds the fired ammo's bypass per attack index (§14.6), under `ammo`;
+ * apply-damage merges the entry for the attack it was opened on.
+ * @param {object} chatData  `actionUse.shared.chatData`
+ * @param {BypassDescriptor} bypass
+ * @param {Record<number, BypassDescriptor>} [byAttack]
+ */
+export function writeSnapshot(chatData, bypass, byAttack = {}) {
+  const ammo = Object.entries(byAttack ?? {}).filter(([, b]) => hasBypass(b));
+  if (!chatData || (!hasBypass(bypass) && !ammo.length)) return;
+  const snapshot = serializeBypass(bypass ?? emptyBypass());
+  if (ammo.length) snapshot.ammo = Object.fromEntries(ammo.map(([i, b]) => [i, serializeBypass(b)]));
+  chatData[`flags.${MODULE_ID}.${BYPASS_FLAG}`] = snapshot;
 }
 
 /** "DR/good", "DR/—", "DR", "fire resistance", "resistance", "hardness". */
@@ -355,12 +403,18 @@ export function bypassFootnotes(bypass) {
  * Apply-damage injection
  * ------------------------------------------------------------------------ */
 
-/** Read the snapshot off the message an ApplyDamage app was opened for. */
+/**
+ * Read the snapshot off the message an ApplyDamage app was opened for, with the
+ * fired ammo's bypass for the attack it was opened on merged in.
+ */
 function snapshotFor(app) {
   const message = app?.options?.message ?? app?.extraOptions?.message;
   const raw = message?.getFlag?.(MODULE_ID, BYPASS_FLAG) ?? message?.flags?.[MODULE_ID]?.[BYPASS_FLAG];
   if (!raw) return null;
-  const b = normalizeBypass(raw);
+  const { ammo, ...use } = raw;
+  const b = normalizeBypass(use);
+  const index = app?.extraOptions?.attackIndex ?? app?.options?.attackIndex;
+  if (ammo && Number.isInteger(index)) mergeBypass(b, ammo[index] ?? null);
   return hasBypass(b) ? b : null;
 }
 

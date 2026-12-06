@@ -3,10 +3,10 @@
 export const MODULE_ID = 'pf1-magic-equipment';
 
 /**
- * The three equipment kinds we augment. A kind decides which ability catalog,
- * price table, masterwork cost and native fields apply — see DESIGN.md §12.
+ * The equipment kinds we augment. A kind decides which ability catalog,
+ * price table, masterwork cost and native fields apply — see DESIGN.md §12, §14.
  */
-export const KINDS = Object.freeze(['weapon', 'armor', 'shield']);
+export const KINDS = Object.freeze(['weapon', 'armor', 'shield', 'ammo']);
 
 /** Flag keys under this module's namespace on an item. */
 export const FLAGS = Object.freeze({
@@ -21,8 +21,14 @@ export const FLAGS = Object.freeze({
   applied: 'applied',
 });
 
-/** Base masterwork surcharge (gp) by item kind. From pf1-auto-forge defaults. */
-export const MASTERWORK_COST = Object.freeze({ weapon: 300, armor: 150, shield: 150 });
+/** Base masterwork surcharge (gp) by item kind. From pf1-auto-forge defaults; ammo is RAW, per piece. */
+export const MASTERWORK_COST = Object.freeze({ weapon: 300, armor: 150, shield: 150, ammo: 6 });
+
+/**
+ * Magic ammunition is priced per batch of this many pieces (RAW), while a PF1 ammo item's
+ * price is per piece; the enchanting cost is divided by it. DESIGN.md §14.2
+ */
+export const AMMO_BATCH = 50;
 
 /** Hard cap on total enhancement equivalent (base enh + bonus-priced abilities). */
 export const MAX_ENH_EQUIVALENT = 10;
@@ -69,12 +75,14 @@ export function loc(key, data) {
 
 /**
  * Which equipment kind an item is, or null if we don't augment it. `equipment`
- * also covers rings, wondrous items and clothing, so the subType check matters.
- * @returns {'weapon'|'armor'|'shield'|null}
+ * also covers rings, wondrous items and clothing, so the subType check matters;
+ * ammunition is a `loot` item of subType `ammo`.
+ * @returns {'weapon'|'armor'|'shield'|'ammo'|null}
  */
 export function itemKind(item) {
   if (!item) return null;
   if (item.type === 'weapon') return 'weapon';
+  if (item.type === 'loot') return item.system?.subType === 'ammo' ? 'ammo' : null;
   if (item.type !== 'equipment') return null;
   const sub = item.system?.subType;
   if (sub === 'armor') return 'armor';
@@ -95,5 +103,15 @@ export function isSupported(item) {
  * needs its own enchantment and is deliberately not modelled.
  */
 export function catalogKinds(kind) {
+  if (kind === 'ammo') return ['weapon'];
   return kind === 'shield' ? ['shield', 'weapon'] : [kind];
+}
+
+/**
+ * The catalog `groups` tag an item's picker is narrowed to, or null for the whole
+ * catalog. Ammunition draws from the weapon catalog, limited to the abilities the
+ * catalog marks usable on ammunition. DESIGN.md §14.1
+ */
+export function catalogGroup(kind) {
+  return kind === 'ammo' ? 'ammunition' : null;
 }

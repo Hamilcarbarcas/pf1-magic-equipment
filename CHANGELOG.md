@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- **Magic ammunition.** Ammunition items get the Magic Equipment section. When an attack fires
+  the ammo, its enhancement bonus counts if it's higher than the launcher's (masterwork gives
+  +1 to attack the same way), its abilities add to the launcher's, and its material, its
+  enhancement bonus's penetration and aligned abilities count against DR for that attack.
+  The picker offers only abilities usable on ammunition, and prices are per piece.
 - **The base item fills itself in.** A weapon, armor or shield imported from a compendium, with no
   enhancement bonus, caster level, masterwork or special material, now links the compendium item it
   came from as its base when you open its sheet. Drop another item to replace it, or clear it.

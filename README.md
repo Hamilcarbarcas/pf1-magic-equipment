@@ -3,7 +3,7 @@
 A backbone for turning a plain Pathfinder 1e weapon into a magic one — and later,
 armor — from directly inside the item sheet.
 
-> **Status:** early development. Weapons only for now; armor is a planned phase.
+> **Status:** early development.
 > See [DESIGN.md](DESIGN.md) for the full architecture.
 
 ## Requirements
@@ -13,8 +13,8 @@ armor — from directly inside the item sheet.
 
 ## What it does
 
-On the sheet of a **weapon, suit of armor or shield** you get an embedded **Magic
-Equipment** section (right where the enhancement bonus lives) that lets you:
+On the sheet of a **weapon, suit of armor, shield or ammunition** you get an embedded **Magic
+Equipment** section (right where the enhancement bonus lives, or under the ammunition settings) that lets you:
 
 - **Link a base item** — drag an unmodified version of the item from a compendium
   onto the section. This is the pristine baseline everything is recomputed from, so
@@ -83,6 +83,28 @@ while the buff lasts, and you're asked to re-grab or drop it when it ends.
 Abilities that don't have an implementation yet still price, name and catalogue
 correctly; on weapons they add a short footnote to the attack card describing what
 they do.
+
+### Ammunition
+
+An **ammunition** item (loot of type Ammunition) gets the section too, and it takes
+effect on any attack that fires it:
+
+- **Enhancement bonus** to attack and damage, counted only when it's higher than the
+  launcher's (RAW, they don't stack). Masterwork ammo gives +1 to attack the same way.
+- **Special abilities**, from the abilities usable on ammunition. They add to the
+  launcher's; one the launcher already has doesn't count twice.
+- **Material.** Cold iron, silver, adamantine and the rest count against DR for that
+  attack in the apply-damage dialog, as does what the enhancement bonus penetrates
+  (+3 cold iron and silver, and so on) and an aligned ability (holy, …).
+- **Per attack.** In a full attack each attack uses the ammo picked for it.
+- **Priced per piece.** RAW magic ammunition is priced per 50, so the enchanting cost
+  is divided by 50; masterwork is +6 gp a piece.
+
+Ammo has nowhere in PF1 to store an enhancement bonus, masterwork or material, so
+Apply keeps them with the module and they don't show elsewhere on the sheet. Merciful ammo
+always deals nonlethal damage: its "deal lethal" toggle only appears when the launcher is
+merciful too. The combat tab's damage column shows the launcher only. If you also use
+roll-bonuses' own ammunition fields, don't fill in an enhancement bonus in both.
 
 ### Special materials
 

@@ -2,8 +2,8 @@
 // and the "easy-bucket" derived stats. No Foundry document writes happen here —
 // callers feed in a base snapshot and the config, and get numbers back.
 
-import { getAbility, enhBandCost, masterworkBaseCost, getMaterial, materialTraits } from './data.mjs';
-import { MAX_ENH_EQUIVALENT, itemKind, loc } from './config.mjs';
+import { getAbility, enhBandCost, masterworkBaseCost, getMaterial, materialTraits, priceTable } from './data.mjs';
+import { MAX_ENH_EQUIVALENT, AMMO_BATCH, itemKind, loc } from './config.mjs';
 import { isListedMasterworkMaterial } from './settings.mjs';
 
 /**
@@ -24,6 +24,7 @@ import { isListedMasterworkMaterial } from './settings.mjs';
  */
 function materialPriceKeys(item) {
   switch (itemKind(item)) {
+    case 'ammo': return ['ammunition'];
     case 'armor':
       switch (item?.system?.equipmentSubtype) {
         case 'mediumArmor': return ['mediumArmor'];
@@ -114,7 +115,7 @@ export function enhancementEquivalent(config, kind = 'weapon') {
   // A shield's weapon-catalog abilities enchant it *as a weapon* and are priced on
   // the weapon table, separately from its shield abilities and AC enhancement. The
   // shield's AC bonus is not a weapon bonus, so the weapon band starts from zero.
-  const byTable = { [kind === 'shield' ? 'armor' : kind]: config.enh || 0 };
+  const byTable = { [priceTable(kind)]: config.enh || 0 };
   const fixed = [];
   for (const row of config.abilities ?? []) {
     const rowKind = row.kind ?? kind;
@@ -168,13 +169,16 @@ export function computeCost({ item, base, config }) {
   const fixedCost = fixed.reduce((sum, a) => sum + (a.priceMod || 0), 0) * (traits.fixedCostMultiplier ?? 1);
   const enchanting = (config.enh > 0) || (config.abilities?.length > 0);
   // The registry only carries an enchanting surcharge for weapons (cold iron's
-  // +2,000 gp); armor and shields have no equivalent entry.
-  const enhSurcharge = (enchanting && kind === 'weapon') ? (mat?.price?.enhancement?.weapon ?? 0) : 0;
+  // +2,000 gp); armor and shields have no equivalent entry. Ammunition is a weapon here.
+  const enhSurcharge = (enchanting && (kind === 'weapon' || kind === 'ammo'))
+    ? (mat?.price?.enhancement?.weapon ?? 0) : 0;
   // Per-point surcharge (Kanthaal): linear in each pricing table's equivalent.
   const perBonus = traits.enchantPerBonus ?? {};
   const perBonusSurcharge = Object.entries(byTable)
     .reduce((sum, [table, eq]) => sum + (perBonus[table] ?? 0) * Math.max(0, eq), 0);
-  const enhancementLine = band + fixedCost + enhSurcharge + perBonusSurcharge;
+  // Magic ammunition is priced per batch; a PF1 ammo item is priced per piece. §14.2
+  const perPiece = kind === 'ammo' ? AMMO_BATCH : 1;
+  const enhancementLine = (band + fixedCost + enhSurcharge + perBonusSurcharge) / perPiece;
 
   // A priceless material still shows what the enchantments cost, but the item is worth 0.
   const priceless = traits.priceless === true;
@@ -309,11 +313,13 @@ export function computeDerived({ item, base, config }) {
 
   const hardness = (mat && mat.hardness != null) ? mat.hardness : (base.hardness || 0);
 
+  // Ammunition is priced per piece, where fractions of a gold piece are real (an arrow is 0.05).
+  const roundPrice = (n) => Math.max(0, kind === 'ammo' ? Math.round(n * 100) / 100 : Math.round(n));
   const derived = {
     kind,
     aura: computeAura({ config, kind }),
-    price: Math.max(0, Math.round(cost.total)),
-    unidentifiedPrice: cost.priceless ? 0 : Math.max(0, Math.round(base.price || 0)),
+    price: roundPrice(cost.total),
+    unidentifiedPrice: cost.priceless ? 0 : roundPrice(base.price || 0),
     weight: Math.max(0, weight),
     hardness,
     hpBase: base.hpBase, // material hp effect deferred; enh/size applied by system

@@ -49,9 +49,11 @@
   "PF1ME.Kind.weapon": "Weapon",
   "PF1ME.Kind.armor": "Armor",
   "PF1ME.Kind.shield": "Shield",
+  "PF1ME.Kind.ammo": "Ammunition",
   "PF1ME.Enh.LabelArmor": "Enhancement bonus (AC)",
   "PF1ME.Homebrew.Marker": "Homebrew / non-RAW",
   "PF1ME.Shield.BashHint": "Weapon abilities apply to this shield's bash; the AC enhancement bonus does not.",
+  "PF1ME.Ammo.Hint": "Prices are per piece. When fired, its enhancement bonus counts only if higher than the launcher's; its abilities add to the launcher's.",
   "PF1ME.Aura.Label": "Set aura",
   "PF1ME.Aura.Hint": "On Apply, recompute caster level and school.",
   "PF1ME.Aura.Readout": "Caster level"

@@ -31,13 +31,13 @@ const gpStr = (n) => `${gp.format(Math.round(n || 0))} gp`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** HTML for a single ability row. `uid` disambiguates datalist ids across pickers. */
-function abilityRowHtml(row, index, uid, disabled, kinds, conditions) {
+function abilityRowHtml(row, index, uid, disabled, kinds, conditions, group) {
   const cat = row.category ?? 'all';
   const kind = row.kind ?? kinds[0];
   const catOpts = categoryOptionsHtml(kinds, row);
 
   const listId = `pf1me-abils-${uid}-${index}`;
-  const dataOpts = abilitiesInCategory(cat, kind).map((a) => {
+  const dataOpts = abilitiesInCategory(cat, kind, group).map((a) => {
     const tag = a.costType === 'fixed' ? `${gpStr(a.priceMod)}` : `+${a.bonus}`;
     // Some browsers display and filter on the label alone, so it must carry the name.
     return `<option value="${esc(a.name)}" label="${esc(`${a.name} (${tag})`)}"></option>`;
@@ -89,12 +89,13 @@ function abilityRowHtml(row, index, uid, disabled, kinds, conditions) {
  * The full picker markup: a labelled header with add button, then the rows.
  * @param {string[]} kinds the ability catalogs this item may draw from (see
  *   `config.catalogKinds`); the first is the default for a new row.
- * @param {{ conditions?: boolean }} [options] `conditions` adds a per-row formula
- *   that gates the ability (roll-bonuses grants only).
+ * @param {{ conditions?: boolean, group?: string|null }} [options] `conditions` adds a
+ *   per-row formula that gates the ability (roll-bonuses grants only); `group` narrows
+ *   the offered abilities to one catalog group (see config.catalogGroup).
  */
-export function abilityPickerHtml(abilities, uid, editable, kinds = ['weapon'], { conditions = false } = {}) {
+export function abilityPickerHtml(abilities, uid, editable, kinds = ['weapon'], { conditions = false, group = null } = {}) {
   const disabled = editable ? '' : 'disabled';
-  const rows = (abilities ?? []).map((row, i) => abilityRowHtml(row, i, uid, disabled, kinds, conditions)).join('');
+  const rows = (abilities ?? []).map((row, i) => abilityRowHtml(row, i, uid, disabled, kinds, conditions, group)).join('');
   return `
     <div class="pf1me-abilities" data-uid="${esc(uid)}">
       <div class="pf1me-abilities-head">
@@ -110,9 +111,9 @@ export function abilityPickerHtml(abilities, uid, editable, kinds = ['weapon'], 
  * current array; `setAbilities(next)` persists it (and is expected to trigger a
  * re-render that rebuilds the picker).
  * @param {HTMLElement} root element containing the picker (delegates from here).
- * @param {{ getAbilities: () => object[], setAbilities: (a: object[]) => any, editable: boolean }} io
+ * @param {{ getAbilities: () => object[], setAbilities: (a: object[]) => any, editable: boolean, group?: string|null }} io
  */
-export function wireAbilityPicker(root, { getAbilities, setAbilities, editable, kinds = ['weapon'] }) {
+export function wireAbilityPicker(root, { getAbilities, setAbilities, editable, kinds = ['weapon'], group = null }) {
   if (!editable || !root) return;
 
   const rowIndex = (target) => Number(target.closest('.pf1me-ability-row')?.dataset.index);
@@ -153,7 +154,7 @@ export function wireAbilityPicker(root, { getAbilities, setAbilities, editable, 
     } else if (action === 'ability-key') {
       const row = abilities[idx];
       const val = String(target.value ?? '').trim().toLowerCase();
-      const match = abilitiesInCategory(row.category ?? 'all', row.kind ?? kinds[0])
+      const match = abilitiesInCategory(row.category ?? 'all', row.kind ?? kinds[0], group)
         .find((a) => a.name.toLowerCase() === val);
       row.key = match?.key ?? '';
       row.params = {};
