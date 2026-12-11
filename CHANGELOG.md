@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- **Double weapons, one end at a time.** With PF1 Equipment Profiles, each end of a double weapon
+  has its own Magic Equipment section. Applying the other end adds its cost and any change in
+  weight to the weapon, whose breakdown shows it as **Other end**.
 - **Magic ammunition.** Ammunition items get the Magic Equipment section. When an attack fires
   the ammo, its enhancement bonus counts if it's higher than the launcher's (masterwork gives
   +1 to attack the same way), its abilities add to the launcher's, and its material, its

@@ -5,7 +5,8 @@
 import { MODULE_ID, FLAGS, defaultConfig, loc, MERCIFUL_CONDITIONAL, itemKind } from './config.mjs';
 import { computeDerived, buildMagicName } from './calc.mjs';
 import { getHandler } from './ability-handlers.mjs';
-import { getMaterial } from './data.mjs';
+import { getMaterial, materialTraits } from './data.mjs';
+import { endContext } from './ends.mjs';
 
 /** Read the merged config off an item (defaults ∪ stored). */
 export function getConfig(item) {
@@ -199,6 +200,31 @@ export async function remapAppliedChangeIds(wrapped, ...args) {
   return result;
 }
 
+/**
+ * The whole weapon's base stats, for pricing an end's material (§15): its linked base, else the
+ * weapon itself while it is still mundane, less what its ends have added.
+ */
+export function objectBase(parent) {
+  if (!parent) return null;
+  const cached = getBaseCache(parent);
+  if (cached) return cached;
+  if (!autoBaseEligible(parent, getConfig(parent))) return null;
+  const stats = extractBaseStats(parent);
+  const added = endContext(parent)?.others ?? { cost: 0, weight: 0 };
+  return { ...stats, price: Math.max(0, stats.price - added.cost), weight: Math.max(0, stats.weight - added.weight) };
+}
+
+/** Put an end's work onto the weapon: the difference from what its last Apply added. */
+async function addToWeapon(parent, next, prev) {
+  const priceless = materialTraits(parent.system?.material?.normal?.value).priceless === true;
+  const cost = priceless ? 0 : next.cost - prev.cost;
+  const weight = next.weight - prev.weight;
+  const update = {};
+  if (cost) update['system.price'] = Math.max(0, (parent.system?.price || 0) + cost);
+  if (weight) update['system.weight.value'] = Math.max(0, (parent.system?.weight?.value || 0) + weight);
+  if (Object.keys(update).length) await parent.update(update);
+}
+
 const DEFENSE_MANAGER_ID = 'pf1-defense-manager';
 /** Marks the defense-manager entry we own, so a re-apply replaces only ours. */
 const ARMOR_DR_MARK = 'pf1meMaterial';
@@ -243,7 +269,8 @@ export async function applyToItem(item) {
   }
   const config = getConfig(item);
   const kind = itemKind(item) ?? 'weapon';
-  const d = computeDerived({ item, base, config });
+  const end = endContext(item);
+  const d = computeDerived({ item, base, config, end, object: objectBase(end?.parent) });
 
   // Materialize the "applied" ability set the use-time engine reads. Draft edits
   // don't affect combat until this snapshot is written. Each entry carries its
@@ -287,6 +314,8 @@ export async function applyToItem(item) {
     update.system.spellFailure = d.asf;
     if (item._source?.system?.material !== undefined) update.system['-=material'] = null;
   }
+
+  if (d.end) update.flags[MODULE_ID][FLAGS.applied].end = d.end;
 
   writeArmorDR(item, update, d);
 
@@ -420,6 +449,7 @@ export async function applyToItem(item) {
   }
 
   await item.update(update);
+  if (d.end) await addToWeapon(end.parent, d.end, end.applied);
 
   // Sync PF1 boolean item flags (e.g. Fortuitous) — a separate update path.
   const prevFlags = prevApplied.booleanFlags ?? [];

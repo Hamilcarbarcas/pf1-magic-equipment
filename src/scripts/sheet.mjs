@@ -4,8 +4,9 @@
 
 import { MODULE_ID, isSupported, loc, MAX_ENH_EQUIVALENT, itemKind, catalogKinds, catalogGroup } from './config.mjs';
 import { getMaterial, materialsForItem, addonMaterialsForItem } from './data.mjs';
-import { getConfig, setConfig, setBaseItem, clearBaseItem, getBaseCache, applyToItem, autoLinkBase } from './item-config.mjs';
+import { getConfig, setConfig, setBaseItem, clearBaseItem, getBaseCache, applyToItem, autoLinkBase, objectBase } from './item-config.mjs';
 import { computeCost, computeAura } from './calc.mjs';
+import { endContext } from './ends.mjs';
 import { abilityPickerHtml, wireAbilityPicker } from './ability-picker.mjs';
 
 const gp = new Intl.NumberFormat();
@@ -172,7 +173,8 @@ function costHtml(item, cfg, base) {
   if (!base) {
     return `<div class="pf1me-cost pf1me-cost-empty"><em>${esc(loc('PF1ME.BaseItem.Drop'))}</em></div>`;
   }
-  const c = computeCost({ item, base, config: cfg });
+  const end = endContext(item);
+  const c = computeCost({ item, base, config: cfg, end, object: objectBase(end?.parent) });
   const b = c.breakdown;
   const warn = c.warnings.includes('overEnh')
     ? `<div class="pf1me-warn"><i class="fas fa-triangle-exclamation"></i> ${esc(loc('PF1ME.Warn.OverEnh'))}</div>`
@@ -181,7 +183,7 @@ function costHtml(item, cfg, base) {
   // Priceless: the item is written at 0 gp, so only the enchanting cost is itemized.
   const valueLines = c.priceless
     ? `<div class="pf1me-priceless"><em>${esc(loc('PF1ME.Cost.Priceless'))}</em></div>`
-    : `<div><span>${esc(loc('PF1ME.Cost.BaseItem'))}</span><span>${gpStr(b.baseItem)}</span></div>
+    : `${end?.parent ? '' : `<div><span>${esc(loc('PF1ME.Cost.BaseItem'))}</span><span>${gpStr(b.baseItem)}</span></div>`}
         ${b.material ? `<div><span>${esc(loc('PF1ME.Cost.Material'))}</span><span>${gpStr(b.material)}</span></div>` : ''}
         ${b.masterwork ? `<div><span>${esc(loc('PF1ME.Cost.Masterwork'))}</span><span>${gpStr(b.masterwork)}</span></div>` : ''}`;
   return `
@@ -194,8 +196,10 @@ function costHtml(item, cfg, base) {
       <div class="pf1me-cost-breakdown">
         ${valueLines}
         ${b.enhancement ? `<div><span>${esc(loc('PF1ME.Cost.Enhancement'))} (+${c.totalEquivalent})</span><span>${gpStr(b.enhancement)}</span></div>` : ''}
+        ${b.otherEnds ? `<div><span>${esc(loc('PF1ME.Cost.OtherEnd'))}</span><span>${gpStr(b.otherEnds)}</span></div>` : ''}
         ${auraRowHtml(item, cfg)}
       </div>
+      ${end?.parent ? `<p class="notes pf1me-hint">${esc(loc('PF1ME.Cost.OnWeapon', { weapon: end.parent.name }))}</p>` : ''}
       ${warn}
     </div>`;
 }

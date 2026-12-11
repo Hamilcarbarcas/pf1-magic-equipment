@@ -84,6 +84,16 @@ Abilities that don't have an implementation yet still price, name and catalogue
 correctly; on weapons they add a short footnote to the attack card describing what
 they do.
 
+### Double weapons
+
+Needs PF1 Equipment Profiles, which makes a double weapon two linked items, one per end. Each end
+has its own Magic Equipment section, so each is enchanted separately.
+
+- The other end has no price or weight of its own. Applying it adds its cost, and any change in
+  weight from its material, to the weapon.
+- The weapon's cost breakdown shows that amount as **Other end**.
+- Masterwork costs 300 gp an end. A special material is priced on that end's half of the weapon.
+
 ### Ammunition
 
 An **ammunition** item (loot of type Ammunition) gets the section too, and it takes

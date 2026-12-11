@@ -48,6 +48,15 @@ function materialPriceKeys(item) {
   }
 }
 
+/**
+ * One head of a double weapon is priced as a one-handed weapon (RAW: alchemical silver, +90 gp
+ * a head). §15
+ */
+function priceKeysFor(item, end) {
+  const own = materialPriceKeys(item);
+  return end?.share < 1 ? ['oneHandWeapon', ...own] : own;
+}
+
 /** First non-zero flat material price among the candidate keys. */
 function flatMaterialPrice(mat, keys) {
   for (const k of keys) {
@@ -133,15 +142,23 @@ export function enhancementEquivalent(config, kind = 'weapon') {
 
 /**
  * Fully-inclusive cost + itemized breakdown + the effective masterwork state.
- * @param {{ item: object, base: BaseStats, config: object }} args
+ *
+ * For an end of a double weapon (§15), `total` is what the end's own work costs, which Apply adds
+ * to the weapon; for the weapon, `total` includes what its other end added.
+ * @param {{ item: object, base: BaseStats, config: object, end?: object|null, object?: BaseStats|null }} args
+ *   `end` from ends.endContext; `object` the whole weapon's base stats, when `item` is an end.
  */
-export function computeCost({ item, base, config }) {
+export function computeCost({ item, base, config, end = null, object = null }) {
   const kind = itemKind(item) ?? 'weapon';
   const mwkBase = masterworkBaseCost(kind);
   const mat = getMaterial(config.materialKey);
   const traits = materialTraits(mat);
   const basePrice = base.price || 0;
-  const baseWeight = base.weight || 0;
+  // What a material is priced on: the item, or this end's half of the whole weapon.
+  const share = end?.share ?? 1;
+  const whole = end?.parent ? (object ?? { price: 0, weight: 0 }) : base;
+  const matPrice = (whole.price || 0) * share;
+  const matWeight = (whole.weight || 0) * share;
 
   // --- masterwork state ---
   const forced = (config.enh > 0) || (config.abilities?.length > 0) || (mat && materialForcesMasterwork(mat));
@@ -150,17 +167,17 @@ export function computeCost({ item, base, config }) {
   const mwkLine = (effectiveMasterwork && !mwkIncludedInMaterial) ? mwkBase : 0;
 
   // --- material surcharge (beyond the non-mwk base price) ---
-  const keys = materialPriceKeys(item);
+  const keys = priceKeysFor(item, end);
   let materialLine = 0;
   if (mat) {
-    materialLine = rawMaterialSurcharge(mat, basePrice, baseWeight, keys);
+    materialLine = rawMaterialSurcharge(mat, matPrice, matWeight, keys);
     // "per pound" materials (e.g. darkwood) are priced on top of a masterwork
     // version, so fold the mwk surcharge into the material line.
     if (usesPerPound(mat, keys) && mwkIncludedInMaterial) materialLine += mwkBase;
   }
   // Addon material (e.g. alchemical silver): a straight surcharge on top.
   const addonMat = getMaterial(config.addonKey);
-  if (addonMat) materialLine += rawMaterialSurcharge(addonMat, basePrice, baseWeight, keys);
+  if (addonMat) materialLine += rawMaterialSurcharge(addonMat, matPrice, matWeight, keys);
 
   // --- enhancement (one band per pricing table) + fixed abilities ---
   const { totalEquivalent, byTable, fixed } = enhancementEquivalent(config, kind);
@@ -182,8 +199,9 @@ export function computeCost({ item, base, config }) {
 
   // A priceless material still shows what the enchantments cost, but the item is worth 0.
   const priceless = traits.priceless === true;
-  const total = priceless ? 0 : basePrice + materialLine + mwkLine + enhancementLine;
-  const currentPrice = item?.system?.price ?? 0;
+  const otherEnds = end?.others.cost ?? 0;
+  const total = priceless ? 0 : basePrice + materialLine + mwkLine + enhancementLine + otherEnds;
+  const currentPrice = end?.parent ? end.applied.cost : (item?.system?.price ?? 0);
 
   const warnings = [];
   if (totalEquivalent > MAX_ENH_EQUIVALENT) warnings.push('overEnh');
@@ -196,6 +214,7 @@ export function computeCost({ item, base, config }) {
       material: materialLine,
       masterwork: mwkLine,
       enhancement: enhancementLine,
+      otherEnds,
     },
     effectiveMasterwork,
     totalEquivalent,
@@ -298,18 +317,22 @@ export function buildMagicName({ base, config, kind = 'weapon' }) {
  * `system` auto-adds the enh mod to hardness/hp and size-scales hp, so we return
  * BASE values only. Armor and shields additionally get the material's ACP, max-Dex
  * and spell-failure adjustments folded into their base numbers.
- * @param {{ item: object, base: BaseStats, config: object }} args
+ * @param {{ item: object, base: BaseStats, config: object, end?: object|null, object?: BaseStats|null }} args
  */
-export function computeDerived({ item, base, config }) {
+export function computeDerived({ item, base, config, end = null, object = null }) {
   const kind = itemKind(item) ?? 'weapon';
   const mat = getMaterial(config.materialKey);
   const traits = materialTraits(mat);
   const addonMat = getMaterial(config.addonKey);
-  const cost = computeCost({ item, base, config });
+  const cost = computeCost({ item, base, config, end, object });
 
   const weightMult = (mat?.weight?.multiplier ?? 1) * (addonMat?.weight?.multiplier ?? 1);
   const weightBonusPerPound = (mat?.weight?.bonusPerPound ?? 0) + (addonMat?.weight?.bonusPerPound ?? 0);
-  const weight = (base.weight || 0) * weightMult + (base.weight || 0) * weightBonusPerPound;
+  // The material changes the weight of its own end only; an end's change goes onto the weapon.
+  const share = end?.share ?? 1;
+  const whole = end?.parent ? (object?.weight || 0) : (base.weight || 0);
+  const weightChange = whole * share * (weightMult + weightBonusPerPound - 1);
+  const weight = end?.parent ? 0 : whole + weightChange + (end?.others.weight ?? 0);
 
   const hardness = (mat && mat.hardness != null) ? mat.hardness : (base.hardness || 0);
 
@@ -318,7 +341,8 @@ export function computeDerived({ item, base, config }) {
   const derived = {
     kind,
     aura: computeAura({ config, kind }),
-    price: roundPrice(cost.total),
+    price: end?.parent ? 0 : roundPrice(cost.total),
+    end: end?.parent ? { cost: roundPrice(cost.total), weight: weightChange } : null,
     unidentifiedPrice: cost.priceless ? 0 : roundPrice(base.price || 0),
     weight: Math.max(0, weight),
     hardness,
