@@ -39,7 +39,8 @@
     "src/scripts/magic-equipment.mjs"
   ],
   "styles": [
-    "src/styles/magic-equipment.css"
+    "src/styles/magic-equipment.css",
+    "src/common/spell-slots/slot-picker.css"
   ],
   "languages": [
     {

@@ -12,6 +12,9 @@ import { getAppliedAbilities, getAppliedAmmo } from './item-config.mjs';
 import { getHandler } from './ability-handlers.mjs';
 import { getAbility, getMaterial, materialTraits } from './data.mjs';
 import { getSingleTargetActor } from './conditions.mjs';
+import { staffCastGate } from './staff-cast.mjs';
+import { staffActionMark, staffRechargeMark } from './staff.mjs';
+import { staffRechargeUse } from './staff-recharge.mjs';
 import {
   collectBypass, collectAmmoBypass, hasBypass, writeSnapshot, bypassFootnotes, clearBypassGrants,
   patchApplyDamage as installApplyDamagePatches,
@@ -202,6 +205,12 @@ function ammoEnhChanges(action, ammo, target) {
   return out;
 }
 
+/** A staff's spell or Recharge action (its own data or a live action). */
+function isStaffSpell(action) {
+  const a = action?.data ?? action;
+  return !!(staffActionMark(a) || staffRechargeMark(a));
+}
+
 /**
  * Item's persisted abilities plus any transient grants for this action's use,
  * restricted to the weapon catalog — this engine's seams are all attack-time, and
@@ -212,6 +221,8 @@ function ammoEnhChanges(action, ammo, target) {
  * enhancement bonus stay out of the attack.
  */
 function activeAbilities(item, action) {
+  // A weapon staff's spells aren't the weapon's attacks (§16.15).
+  if (isStaffSpell(action)) return [];
   return [...getAppliedAbilities(item), ...grantedAbilities(action)]
     .filter((a) => (a.kind ?? 'weapon') === 'weapon');
 }
@@ -617,7 +628,7 @@ function displayDamageFormulas(action) {
     if (own > existing) out.push(String(own - existing));
   }
 
-  const applied = getAppliedAbilities(item);
+  const applied = isStaffSpell(action) ? [] : getAppliedAbilities(item);
   if (!applied.length) return out;
 
   const base = {
@@ -734,6 +745,10 @@ export function patchActionUse() {
   if (globalThis.pf1?.actionUse?.ActionUse?.prototype?.process) {
     registerWrapper('pf1.actionUse.ActionUse.prototype.process', async function (wrapped, ...args) {
       try {
+        // Staves: Recharge runs its own flow instead of PF1's use (§16.9); spells get
+        // spell-list and hand checks, each with an override (§16.6).
+        if (await staffRechargeUse(this)) return undefined;
+        if (!(await staffCastGate(this))) return undefined;
         return await wrapped(...args);
       } finally {
         try {

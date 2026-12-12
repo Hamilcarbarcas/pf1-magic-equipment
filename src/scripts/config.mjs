@@ -6,7 +6,7 @@ export const MODULE_ID = 'pf1-magic-equipment';
  * The equipment kinds we augment. A kind decides which ability catalog,
  * price table, masterwork cost and native fields apply — see DESIGN.md §12, §14.
  */
-export const KINDS = Object.freeze(['weapon', 'armor', 'shield', 'ammo']);
+export const KINDS = Object.freeze(['weapon', 'armor', 'shield', 'ammo', 'staff']);
 
 /** Flag keys under this module's namespace on an item. */
 export const FLAGS = Object.freeze({
@@ -19,6 +19,8 @@ export const FLAGS = Object.freeze({
    *  read by the use-time injection engine. Separate from the draft config so an
    *  unapplied edit never changes combat behavior. */
   applied: 'applied',
+  /** A staff's config (§16.3), apart from `config`, which a weapon staff also has. */
+  staffConfig: 'staffConfig',
 });
 
 /** Base masterwork surcharge (gp) by item kind. From pf1-auto-forge defaults; ammo is RAW, per piece. */
@@ -76,14 +78,16 @@ export function loc(key, data) {
 /**
  * Which equipment kind an item is, or null if we don't augment it. `equipment`
  * also covers rings, wondrous items and clothing, so the subType check matters;
- * ammunition is a `loot` item of subType `ammo`.
- * @returns {'weapon'|'armor'|'shield'|'ammo'|null}
+ * ammunition is a `loot` item of subType `ammo`; a staff is equipment carrying this
+ * module's `staff` mark (DESIGN.md §16.3).
+ * @returns {'weapon'|'armor'|'shield'|'ammo'|'staff'|null}
  */
 export function itemKind(item) {
   if (!item) return null;
   if (item.type === 'weapon') return 'weapon';
   if (item.type === 'loot') return item.system?.subType === 'ammo' ? 'ammo' : null;
   if (item.type !== 'equipment') return null;
+  if (item.getFlag?.(MODULE_ID, 'staff') === true) return 'staff';
   const sub = item.system?.subType;
   if (sub === 'armor') return 'armor';
   if (sub === 'shield') return 'shield';

@@ -1,0 +1,10 @@
+{
+  "dest": "src/common",
+  "vars": {
+    "PREFIX": "pf1me-"
+  },
+  "files": [
+    "spell-slots/slot-picker.mjs",
+    "spell-slots/slot-picker.css"
+  ]
+}

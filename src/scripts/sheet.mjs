@@ -8,6 +8,7 @@ import { getConfig, setConfig, setBaseItem, clearBaseItem, getBaseCache, applyTo
 import { computeCost, computeAura } from './calc.mjs';
 import { endContext } from './ends.mjs';
 import { abilityPickerHtml, wireAbilityPicker } from './ability-picker.mjs';
+import { injectStaff, injectWeaponStaff } from './staff-sheet.mjs';
 
 const gp = new Intl.NumberFormat();
 const gpSigned = new Intl.NumberFormat(undefined, { signDisplay: 'always' });
@@ -19,6 +20,11 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /** Render hook entry point. */
 export function injectSection(app, html) {
+  // Staves, and the Staff toggle on Other equipment, have their own section (§16).
+  if (injectStaff(app, html)) return;
+  // A quarterstaff, or a weapon that is a staff, gets the Staff toggle and section too (§16.15).
+  injectWeaponStaff(app, html);
+
   const root = html?.[0] ?? html;
   const item = app?.item ?? app?.document;
   if (!isSupported(item) || !root) return;

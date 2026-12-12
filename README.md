@@ -116,6 +116,56 @@ always deals nonlethal damage: its "deal lethal" toggle only appears when the la
 merciful too. The combat tab's damage column shows the launcher only. If you also use
 roll-bonuses' own ammunition fields, don't fill in an enhancement bonus in both.
 
+### Staves
+
+Equipment of type **Other** gets a **Staff** checkbox. Ticking it makes the item a slotless
+staff with 10 charges (and a staff's weight, hardness, and hit points if it has none), and opens
+the **Staff** section:
+
+- **Caster level**, one for the whole staff. It warns under 8, the RAW minimum, and under any
+  spell's own minimum.
+- **Priced on**: the class list each spell's level is read from (Wizard by default). A spell
+  that isn't on that list uses its lowest level; a level typed on a row overrides both.
+- **Charges** (10; the Staff of the Magi has 50) and **Can't be recharged**.
+- **Spells**: drag a spell onto the drop zone or type its name. Each row has its level, the
+  charges one use spends, its share of the cost, and a note shown on its action.
+- **Constant abilities**: the cost to create of each, entered by hand. Their effects go in the
+  item's Changes, which apply while the staff is equipped.
+- **Price**, with the cost to create itemized, the caster level and school, and the slot level
+  that recharges it.
+
+Pricing follows the book's staves: the highest-level spell costs 400 gp x level x caster level,
+the next 300, every other 200, each divided by the charges it spends; a 0-level spell counts as
+level 1/2. Two spells of the same level price the one that spends more charges first. The price
+is twice that plus the abilities, with costly material components (enough for 50 uses, divided by
+charges) added once. That reproduces most core staves' book prices.
+
+**Apply** writes the price, caster level, aura (the school of the highest-level spell), and the
+charges, and adds one action per spell action, named with its charge cost ("Fireball (2
+charges)"). Each is a copy of the spell's own action: applying again rebuilds the copies from the
+spells, so edit the spell, not the action. Actions you added yourself are left alone.
+
+**Casting** from a staff uses the wielder's spellbook that has the spell on its list (the one
+with the highest caster level, if several do): the caster level is the staff's or the wielder's,
+whichever is higher, and the save DC uses the spell's level on that list, the wielder's casting
+ability, and their school DC bonuses. Sheet previews show the same numbers. If none of the
+wielder's books has the spell, using it asks first, since that takes Use Magic Device; it then
+casts at the staff's own caster level and the minimum DC. A staff that isn't in hand asks too
+(with **PF1 Equipment Profiles**, its unequipped prompt does this, and a staff takes a hand like
+a weapon).
+
+**Recharging**: Apply adds a **Recharge** action (not to a staff that can't be recharged). Using
+it asks who recharges the staff (its owner, or another character you own whose spellbook has one
+of its spells) and how:
+
+- **Spend a spell slot** for one charge. The slot picker shows the books that have one of the
+  staff's spells, and the staff's highest spell level as a hint; any slot is accepted.
+- **Days of rest**: one charge per day, no slots spent and no time passed, for downtime.
+
+It asks first if none of the caster's books has any of the staff's spells, or, for a slot, if the
+staff or the caster already recharged one today. Holding the staff isn't needed. A chat message
+records the recharge.
+
 ### Special materials
 
 Beyond the price, weight, hardness and armor numbers Apply writes, a few materials
@@ -259,7 +309,7 @@ api.listAbilities();                    // every catalog -> [{ key, name, kind, 
 api.listAbilities("armor");             // just one catalog (category: '1'…'5' | 'fixed')
 api.getAbility("Flaming");              // weapon catalog by default
 api.getAbility("GhostTouch", "shield"); // keys are only unique within a kind
-api.itemKind(item);                     // 'weapon' | 'armor' | 'shield' | null
+api.itemKind(item);                     // 'weapon' | 'armor' | 'shield' | 'ammo' | 'staff' | null
 ```
 
 > Ability keys repeat across catalogs — *Ghost Touch*, *Defiant* and *Impervious*
@@ -315,6 +365,16 @@ api.bypass.choices();            // -> [{ key, label, group }] every id `types` 
 
 For the other modes, `type` is a DR or energy type id, `"*"` for any, or `"-"` for
 DR/— only; hardness takes none.
+
+Build a staff from a script:
+
+```js
+await api.staff.mark(item, true);          // make Other equipment a staff
+await api.staff.addSpell(item, spellUuid);  // a spell row, 1 charge
+await api.staff.setConfig(item, { cl: 10, spellList: "cleric" });
+api.staff.cost(item);                      // -> { price, cost, rows, rechargeLevel, warnings, ... }
+await api.staff.apply(item);
+```
 
 ## Credits
 

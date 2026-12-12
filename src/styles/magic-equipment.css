@@ -126,3 +126,31 @@
   font-size: 0.85rem; font-weight: normal; white-space: nowrap;
 }
 .pf1me-section .pf1me-bypass-option input { flex: 0 0 auto; margin: 0; }
+
+/* Staves (DESIGN.md §16): spell rows as a grid, the note on its own line under each. */
+.pf1me-section.pf1me-staff .pf1me-staff-spells { margin: 0.4rem 0; }
+.pf1me-section.pf1me-staff .pf1me-staff-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3.5rem 3.5rem 6.5rem 1rem;
+  align-items: center;
+  gap: 0.3rem;
+  margin-bottom: 0.3rem;
+}
+.pf1me-section.pf1me-staff .pf1me-staff-head { font-weight: 600; font-size: 0.85em; opacity: 0.8; margin-bottom: 0.15rem; }
+.pf1me-section.pf1me-staff .pf1me-staff-row input[type="number"].pf1me-input { max-width: none; width: 100%; }
+.pf1me-section.pf1me-staff .pf1me-staff-spell {
+  display: flex; align-items: center; gap: 0.3rem; min-width: 0; cursor: pointer;
+}
+.pf1me-section.pf1me-staff .pf1me-staff-spell img { flex: 0 0 auto; width: 1.4rem; height: 1.4rem; border: none; }
+.pf1me-section.pf1me-staff .pf1me-staff-spell span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf1me-section.pf1me-staff .pf1me-staff-cost { text-align: right; font-variant-numeric: tabular-nums; }
+.pf1me-section.pf1me-staff .pf1me-staff-remove { cursor: pointer; color: #a33; text-align: center; }
+.pf1me-section.pf1me-staff .pf1me-staff-note { grid-column: 1 / -1; font-size: 0.9em; }
+.pf1me-section.pf1me-staff .pf1me-staff-add-spell { display: flex; align-items: center; gap: 0.4rem; margin: 0.3rem 0; }
+.pf1me-section.pf1me-staff .pf1me-staff-add-spell .pf1me-input { flex: 0 1 12rem; }
+.pf1me-section.pf1me-staff .pf1me-staff-extras { margin: 0.4rem 0; }
+.pf1me-section.pf1me-staff .pf1me-staff-extras > label { display: block; font-weight: 600; margin-bottom: 0.2rem; }
+.pf1me-section.pf1me-staff .pf1me-staff-extra { display: flex; align-items: center; gap: 0.3rem; margin-bottom: 0.25rem; }
+.pf1me-section.pf1me-staff .pf1me-staff-extra a { cursor: pointer; color: #a33; }
+.pf1me-section.pf1me-staff .pf1me-staff-add { cursor: pointer; font-size: 0.9em; }
+.pf1me-section.pf1me-staff .pf1me-staff-add:hover { color: #2a7d2a; }

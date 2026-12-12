@@ -19,6 +19,9 @@ import { registerSettings } from './settings.mjs';
 import { registerMaterials } from './materials.mjs';
 import { lightenArmorCategory } from './armor-category.mjs';
 import { bypassChoices } from './bypass.mjs';
+import { isStaff, getStaffConfig, setStaffConfig, setStaffMark, addStaffSpell, applyStaff, staffCost } from './staff.mjs';
+import { onStaffRollData, registerStaffHeld, staffBook, staffCastData } from './staff-cast.mjs';
+import { rechargeStaff } from './staff-recharge.mjs';
 // registers the ckl-roll-bonuses.ready hook (no-op if absent); also exports the
 // script-facing roll-bonus helpers used by the API below.
 import {
@@ -51,6 +54,8 @@ Hooks.on('pf1PreActionUse', onPreAnimateUse);
 Hooks.on('pf1PostActionUse', onAnimateUse);
 Hooks.on('updateItem', onAnimationEnded);
 Hooks.on('deleteItem', onAnimationDeleted);
+// Staves (§16.6): the wielder's caster level, spell level, and DC on the staff's spell actions.
+Hooks.on('pf1GetRollData', onStaffRollData);
 // Transient roll-bonuses grants are released in a `finally` around ActionUse.process
 // (see engine.patchActionUse) — not here, because pf1PostActionUse never fires when
 // the attack dialog is cancelled.
@@ -62,6 +67,8 @@ Hooks.once('setup', () => {
   patchApplyDamage();
   // Keep the applied Change ids valid when a configured item is added to an actor.
   registerWrapper('pf1.documents.item.ItemPF.prototype._preCreate', remapAppliedChangeIds);
+  // Staves take a hand through pf1-equipment-profiles, whose api is set at its own init (§16.8).
+  registerStaffHeld();
 });
 
 Hooks.once('ready', () => {
@@ -90,6 +97,20 @@ Hooks.once('ready', () => {
       bypass: { choices: bypassChoices },
       // let other mods implement/override ability effects
       abilities: { registerHandler, getHandler, hasHandler },
+      // staves (DESIGN.md §16):
+      //   await api.staff.mark(item, true);              // make Other equipment a staff
+      //   await api.staff.addSpell(item, spellUuid);
+      //   api.staff.cost(item);                          // { price, cost, rows, warnings, ... }
+      //   await api.staff.apply(item);
+      //   api.staff.book(actor, spell.system.learnedAt.class);  // { id, book, level, cl } or null
+      staff: {
+        isStaff, getConfig: getStaffConfig, setConfig: setStaffConfig, mark: setStaffMark,
+        addSpell: addStaffSpell, apply: applyStaff, cost: staffCost,
+        // the wielder's book for a spell (by its learnedAt.class), and an action's cast numbers
+        book: staffBook, castData: staffCastData,
+        // open the Recharge dialog, as the staff's Recharge action does
+        recharge: rechargeStaff,
+      },
     };
   }
 });

@@ -3,6 +3,16 @@
 ## Unreleased
 
 ### Added
+- **Staves.** Equipment of type Other gets a **Staff** checkbox and a Staff section: caster
+  level, the class list spells are priced on, charges, spells added by drag or by name, and
+  hand-priced constant abilities. The price follows the book's staves (twice the spell formula,
+  costly components added once). Apply writes the price, caster level, aura, and charges, and adds
+  one action per spell that spends that spell's charges. Casting uses the wielder's caster level
+  (if higher), spell level, casting ability, and school DC bonuses from the spellbook that has the
+  spell; a spell on none of their lists, or a staff not in hand, asks first. With PF1 Equipment
+  Profiles a staff takes a hand like a weapon. A Recharge action spends a spell slot for a charge
+  (from the owner or another character you own), or adds a charge per day of rest without slots;
+  a caster without the staff's spells, or a second recharge in a day, asks first.
 - **Double weapons, one end at a time.** With PF1 Equipment Profiles, each end of a double weapon
   has its own Magic Equipment section. Applying the other end adds its cost and any change in
   weight to the weapon, whose breakdown shows it as **Other end**.

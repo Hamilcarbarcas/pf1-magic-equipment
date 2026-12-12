@@ -4,6 +4,7 @@
 
 import { MODULE_ID, FLAGS, defaultConfig, loc, MERCIFUL_CONDITIONAL, itemKind } from './config.mjs';
 import { computeDerived, buildMagicName } from './calc.mjs';
+import { isStaff, staffCost, staffActionMark, staffRechargeMark } from './staff.mjs';
 import { getHandler } from './ability-handlers.mjs';
 import { getMaterial, materialTraits } from './data.mjs';
 import { endContext } from './ends.mjs';
@@ -279,15 +280,18 @@ export async function applyToItem(item) {
     .filter((r) => r.key)
     .map((r) => ({ key: r.key, kind: r.kind ?? kind, params: r.params ?? {} }));
 
+  // A weapon that is also a staff is priced as both (§16.15); the weapon part is kept for
+  // the staff's Apply to add to.
+  const staffPrice = isStaff(item) ? staffCost(item).price : 0;
   const update = {
     system: {
-      price: d.price,
+      price: d.price + staffPrice,
       weight: { value: d.weight },
       hardness: d.hardness,
       hp: { base: d.hpBase },
       unidentified: { price: d.unidentifiedPrice },
     },
-    flags: { [MODULE_ID]: { [FLAGS.applied]: { abilities: appliedAbilities } } },
+    flags: { [MODULE_ID]: { [FLAGS.applied]: { abilities: appliedAbilities, weaponPrice: d.price } } },
   };
   const material = { normal: { value: d.materialKey }, addon: d.addonKey ? [d.addonKey] : [] };
 
@@ -366,6 +370,8 @@ export async function applyToItem(item) {
     for (const ax of newAxes) align[ax] = true;
     const actions = item.toObject().system?.actions ?? [];
     for (const a of actions) {
+      // A staff's spell and Recharge actions aren't the weapon's (§16.15).
+      if (staffActionMark(a) || staffRechargeMark(a)) continue;
       a.alignments = { ...(a.alignments ?? {}), ...align };
       a.conditionals = (a.conditionals ?? []).filter((c) => c.name !== MERCIFUL_CONDITIONAL);
       if (wantMerciful) {
