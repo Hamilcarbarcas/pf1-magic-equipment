@@ -12,7 +12,8 @@
   spell; a spell on none of their lists, or a staff not in hand, asks first. With PF1 Equipment
   Profiles a staff takes a hand like a weapon. A Recharge action spends a spell slot for a charge
   (from the owner or another character you own), or adds a charge per day of rest without slots;
-  a caster without the staff's spells, or a second recharge in a day, asks first.
+  a caster without the staff's spells, or a second recharge in a day, asks first. A quarterstaff
+  can also be a staff, keeping its weapon enchantment and attacks, priced as both.
 - **Double weapons, one end at a time.** With PF1 Equipment Profiles, each end of a double weapon
   has its own Magic Equipment section. Applying the other end adds its cost and any change in
   weight to the weapon, whose breakdown shows it as **Other end**.

@@ -166,6 +166,11 @@ It asks first if none of the caster's books has any of the staff's spells, or, f
 staff or the caster already recharged one today. Holding the staff isn't needed. A chat message
 records the recharge.
 
+A **quarterstaff** can be a staff too: its weapon sheet gets the same **Staff** checkbox, after
+Subtype, and the Staff section below the weapon section. It stays a weapon, with its enchantment
+and attacks; attacking spends no charge. Its price is the weapon's plus the staff's, whichever
+Apply runs, and the staff's readout shows the weapon part.
+
 ### Special materials
 
 Beyond the price, weight, hardness and armor numbers Apply writes, a few materials
