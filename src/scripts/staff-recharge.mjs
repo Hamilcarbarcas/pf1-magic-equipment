@@ -180,9 +180,8 @@ export async function rechargeStaff(item, { deps = {} } = {}) {
  * runs the recharge instead of PF1's use. Resolves true when it took the use over.
  */
 export async function staffRechargeUse(actionUse) {
-  const action = actionUse?.action ?? actionUse?.shared?.action;
+  const { action, item } = actionUse;
   if (!staffRechargeMark(action)) return false;
-  const item = actionUse.item ?? action.item;
   try {
     await rechargeStaff(item);
   } catch (err) {

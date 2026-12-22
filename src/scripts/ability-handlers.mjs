@@ -13,6 +13,8 @@
 //       on the non-critical damage roll).
 //     onCrit = burst-style extra added on each crit-bonus firing; a flat "1d10"
 //       totals (critMult - 1)d10 across a ×2/×3/×4 critical.
+//   enhancement(ctx) => number  what the ability raises the weapon's enhancement bonus by on
+//     attack and damage (Bane, Furious). The highest one counts.
 //   conditional = true marks damage that depends on the target (alignment, type…);
 //     such damage is excluded from the static combat-tab column.
 //   footnote(ctx) = a note to show on the card (e.g. a conditional ability that did
@@ -118,8 +120,7 @@ function alignmentWeapon(key, qualifies, vs, axis) {
 const Furious = {
   key: 'Furious',
   conditional: true,
-  attack: (ctx) => (isRaging(ctx.actor) ? [{ value: 2, flavor: 'Furious' }] : []),
-  damage: (ctx) => (isRaging(ctx.actor) ? [{ formula: '2', inheritType: true, multiplied: true }] : []),
+  enhancement: (ctx) => (isRaging(ctx.actor) ? 2 : 0),
   footnote: (ctx) => (isRaging(ctx.actor) ? null : 'Furious — +2 enhancement while raging'),
 };
 
@@ -156,10 +157,8 @@ const Bane = {
     }
     return specs;
   },
-  attack: (ctx) => (baneApplies(ctx) ? [{ value: 2, flavor: 'Bane' }] : []),
-  damage: (ctx) => (baneApplies(ctx)
-    ? [{ formula: '2', inheritType: true, multiplied: true }, { formula: '2d6', inheritType: true, nonCrit: true }]
-    : []),
+  enhancement: (ctx) => (baneApplies(ctx) ? 2 : 0),
+  damage: (ctx) => (baneApplies(ctx) ? [{ formula: '2d6', inheritType: true, nonCrit: true }] : []),
   footnote: (ctx) => (baneApplies(ctx) ? null
     : `Bane — +2 & +2d6 vs ${baneLabel(ctx)}${ctx.target ? '' : ' (no verified target)'}`),
 };
@@ -273,9 +272,9 @@ const Valiant = note('Valiant', 'attack',
   () => `Valiant — bonuses when used against the target of your cavalier challenge.`);
 const NimbleShot = note('NimbleShot', 'attack',
   () => `Nimble Shot — this ranged weapon doesn't provoke attacks of opportunity.`);
-const Deceptive = note('Deceptive', 'skill.blf',
+const Deceptive = note('Deceptive', 'skill.bluff',
   (c) => `Deceptive — +${c.enh} on Bluff checks to feint; feint as an immediate action on a confirmed crit.`);
-const Huntsman = note('Huntsman', 'skill.sur',
+const Huntsman = note('Huntsman', 'skill.survival',
   (c) => `Huntsman — +${c.enh} Survival to track creatures this weapon damaged in the past day (+1d6 vs them).`);
 
 /* --------------------------------------------------------------------------

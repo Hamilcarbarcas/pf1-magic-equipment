@@ -10,23 +10,23 @@ import { materialTraits } from './data.mjs';
 const LIGHTER = { lightArmor: 'light', mediumArmor: 'light', heavyArmor: 'medium' };
 
 /**
- * libWrapper WRAPPER for `ItemEquipmentPF#applyEquippedEffects`. The original raises
+ * libWrapper WRAPPER for `EquipmentModel#applyEquippedEffects`. The original raises
  * `actor.equipment.armor.type` to this armor's real category; when the material
  * lightens it, redo that step from the pre-call value with the lighter category.
  */
 export function lightenArmorCategory(wrapped, ...args) {
-  const worn = this.actor?.equipment?.armor;
+  const worn = this.parent?.actor?.equipment?.armor;
   const before = worn ? { type: worn.type, id: worn.id } : null;
   const result = wrapped(...args);
   try {
     if (!before || this.subType !== 'armor' || !this.isActive) return result;
     if (!materialTraits(this.normalMaterial).lighterCategory) return result;
     const types = globalThis.pf1?.config?.armorTypes;
-    const lighter = types?.[LIGHTER[this.system?.equipmentSubtype]];
+    const lighter = types?.[LIGHTER[this.equipmentSubtype]];
     if (lighter == null) return result;
     if (lighter > before.type) {
       worn.type = lighter;
-      worn.id = this.id;
+      worn.id = this.parent.id;
     } else {
       // Something else worn is at least as heavy; it keeps the slot.
       worn.type = before.type;

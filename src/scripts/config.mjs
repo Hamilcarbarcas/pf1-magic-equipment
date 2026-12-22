@@ -78,14 +78,14 @@ export function loc(key, data) {
 /**
  * Which equipment kind an item is, or null if we don't augment it. `equipment`
  * also covers rings, wondrous items and clothing, so the subType check matters;
- * ammunition is a `loot` item of subType `ammo`; a staff is equipment carrying this
+ * a staff is equipment carrying this
  * module's `staff` mark (DESIGN.md §16.3).
  * @returns {'weapon'|'armor'|'shield'|'ammo'|'staff'|null}
  */
 export function itemKind(item) {
   if (!item) return null;
   if (item.type === 'weapon') return 'weapon';
-  if (item.type === 'loot') return item.system?.subType === 'ammo' ? 'ammo' : null;
+  if (item.type === 'ammo') return 'ammo';
   if (item.type !== 'equipment') return null;
   if (item.getFlag?.(MODULE_ID, 'staff') === true) return 'staff';
   const sub = item.system?.subType;

@@ -168,7 +168,7 @@ function pickerRow(text, control) {
 /** A `<select>` over `{key, label}` choices. */
 function pickerSelect(choices, current, editable, action) {
   const select = document.createElement('select');
-  select.dataset.action = action;
+  select.dataset.pf1me = action;
   select.disabled = !editable;
   for (const { key, label } of choices) {
     const option = document.createElement('option');
@@ -188,7 +188,7 @@ function pickerFormula(value, placeholder, editable, action) {
   input.value = value;
   input.placeholder = placeholder;
   input.disabled = !editable;
-  input.dataset.action = action;
+  input.dataset.pf1me = action;
   return input;
 }
 
@@ -228,7 +228,7 @@ function bypassPickerNode(config, editable) {
     input.type = 'checkbox';
     input.checked = checked;
     input.disabled = !editable;
-    input.dataset.action = action;
+    input.dataset.pf1me = action;
     input.dataset.key = key;
     wrap.append(input, document.createTextNode(` ${text}`));
     return wrap;
@@ -353,9 +353,8 @@ function registerBridge(api) {
     static showInputOnItemSheet({ html, isEditable, item }) {
       const rowsKey = this.#rowsKey;
       const child = document.createElement('div');
-      // `pf1me-section` gives the picker its styling; `pf1me-rb-picker` distinguishes it
-      // from the item sheet's own section, whose de-dup guard only removes
-      // `.pf1me-item-section` (so this picker survives each render).
+      // `pf1me-section` gives the picker its styling; `pf1me-rb-picker` tells it from the item
+      // sheet's own section.
       child.classList.add('pf1me-section', 'pf1me-rb-picker');
       // A grant is injected into an attack, so only the weapon catalog applies here
       // regardless of what kind of item carries the buff.
@@ -448,11 +447,11 @@ function registerBridge(api) {
 
       if (!isEditable) return;
       child.addEventListener('change', async (ev) => {
-        const input = ev.target.closest('[data-action]');
+        const input = ev.target.closest('[data-pf1me]');
         if (!input || !child.contains(input)) return;
         const cfg = getRollBonusBypass(item);
 
-        switch (input.dataset.action) {
+        switch (input.dataset.pf1me) {
           case 'bypass-type': {
             const key = input.dataset.key;
             cfg.types = input.checked ? [...new Set([...cfg.types, key])] : cfg.types.filter((t) => t !== key);
@@ -492,7 +491,7 @@ function registerBridge(api) {
     /**
      * @override
      * Fires at the start of a use for every bonus whose targeting matches. The grant
-     * is snapshotted onto the chat card by the engine at `pf1PreDisplayActionUse`.
+     * is snapshotted onto the chat card by the engine at `pf1.action.message.configure`.
      * Formulas resolve here, against the bonus's own item, so the card carries numbers.
      */
     static actionUseProcess(source, actionUse) {

@@ -57,7 +57,7 @@ function abilityRowHtml(row, index, uid, disabled, kinds, conditions, group) {
     const opts = (spec.options?.() ?? [])
       .map((o) => `<option value="${esc(o.key)}" ${o.key === cur ? 'selected' : ''}>${esc(o.label)}</option>`)
       .join('');
-    return `<select class="pf1me-input pf1me-param" data-action="ability-param" data-param="${esc(spec.key)}" ${disabled}>
+    return `<select class="pf1me-input pf1me-param" data-pf1me="ability-param" data-param="${esc(spec.key)}" ${disabled}>
         <option value="">${esc(spec.label)}…</option>${opts}
       </select>`;
   }).join('');
@@ -66,21 +66,21 @@ function abilityRowHtml(row, index, uid, disabled, kinds, conditions, group) {
   const condHtml = conditions
     ? `<div class="pf1me-cond-row">
         <label>${esc(loc('PF1ME.Abilities.Condition'))}</label>
-        <input type="text" class="pf1me-input pf1me-cond formula" data-action="ability-condition"
+        <input type="text" class="pf1me-input pf1me-cond formula" data-pf1me="ability-condition"
                value="${esc(row.condition ?? '')}" placeholder="${esc(loc('PF1ME.Abilities.ConditionAlways'))}" ${disabled}/>
       </div>`
     : '';
 
   return `
     <div class="pf1me-ability-row" data-index="${index}">
-      <select class="pf1me-input pf1me-cat" data-action="ability-category" ${disabled}>${catOpts}</select>
-      <input class="pf1me-input pf1me-abil" data-action="ability-key" list="${listId}"
+      <select class="pf1me-input pf1me-cat" data-pf1me="ability-category" ${disabled}>${catOpts}</select>
+      <input class="pf1me-input pf1me-abil" data-pf1me="ability-key" list="${listId}"
              value="${esc(selName)}" placeholder="${esc(loc('PF1ME.Abilities.PickAbility'))}"
              autocomplete="off" ${disabled}/>
       <datalist id="${listId}">${dataOpts}</datalist>
       ${hb}
       ${paramHtml}
-      <a class="pf1me-remove" data-action="remove-ability" title="${esc(loc('PF1ME.Abilities.Remove'))}"><i class="fas fa-times"></i></a>
+      <a class="pf1me-remove" data-pf1me="remove-ability" title="${esc(loc('PF1ME.Abilities.Remove'))}"><i class="fas fa-times"></i></a>
       ${condHtml}
     </div>`;
 }
@@ -100,7 +100,7 @@ export function abilityPickerHtml(abilities, uid, editable, kinds = ['weapon'], 
     <div class="pf1me-abilities" data-uid="${esc(uid)}">
       <div class="pf1me-abilities-head">
         <label>${esc(loc('PF1ME.Abilities.Label'))}</label>
-        <a class="pf1me-add" data-action="add-ability" title="${esc(loc('PF1ME.Abilities.Add'))}"><i class="fas fa-plus"></i></a>
+        <a class="pf1me-add" data-pf1me="add-ability" title="${esc(loc('PF1ME.Abilities.Add'))}"><i class="fas fa-plus"></i></a>
       </div>
       <div class="pf1me-ability-list">${rows}</div>
     </div>`;
@@ -119,9 +119,9 @@ export function wireAbilityPicker(root, { getAbilities, setAbilities, editable, 
   const rowIndex = (target) => Number(target.closest('.pf1me-ability-row')?.dataset.index);
 
   root.addEventListener('click', async (ev) => {
-    const target = ev.target.closest('[data-action]');
+    const target = ev.target.closest('[data-pf1me]');
     if (!target || !root.contains(target)) return;
-    const action = target.dataset.action;
+    const action = target.dataset.pf1me;
 
     if (action === 'add-ability') {
       ev.preventDefault();
@@ -137,9 +137,9 @@ export function wireAbilityPicker(root, { getAbilities, setAbilities, editable, 
   });
 
   root.addEventListener('change', async (ev) => {
-    const target = ev.target.closest('[data-action]');
+    const target = ev.target.closest('[data-pf1me]');
     if (!target) return;
-    const action = target.dataset.action;
+    const action = target.dataset.pf1me;
     const idx = rowIndex(target);
     const abilities = getAbilities();
     if (!abilities[idx]) return;

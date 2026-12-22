@@ -8,6 +8,7 @@ armor — from directly inside the item sheet.
 
 ## Requirements
 
+- Foundry VTT v14 and the Pathfinder 1e system v12.0 or later
 - **[libWrapper](https://github.com/ruipin/fvtt-lib-wrapper)** (required) — used to
   augment PF1's attack pipeline safely alongside other modules.
 
@@ -37,6 +38,17 @@ unidentified price, weight, hit points, hardness, masterwork, material, and base
 enhancement bonus, plus, on armor and shields, the AC bonus, maximum Dex bonus,
 armor check penalty and arcane spell failure with the material's adjustments folded
 in.
+
+### Price and weight
+
+The item's own price and weight fields keep the mundane numbers, as PF1 expects. Its value is worked
+out from them: masterwork, the material, and the enchantments are added each time PF1 asks what the
+item is worth. PF1 adds these for a plain +1 or adamantine item too, but doesn't know about special
+abilities and leaves out most weapon materials, so on an item that went through Apply this module's
+amounts replace PF1's. A material changes the weight the same way.
+
+Magic qualities added in PF1's own **Modifications** list count toward the total enhancement bonus
+the item is priced at.
 
 ### Caster level and aura
 
@@ -96,7 +108,7 @@ has its own Magic Equipment section, so each is enchanted separately.
 
 ### Ammunition
 
-An **ammunition** item (loot of type Ammunition) gets the section too, and it takes
+An **ammunition** item gets the section too, and it takes
 effect on any attack that fires it:
 
 - **Enhancement bonus** to attack and damage, counted only when it's higher than the
@@ -110,11 +122,10 @@ effect on any attack that fires it:
 - **Priced per piece.** RAW magic ammunition is priced per 50, so the enchanting cost
   is divided by 50; masterwork is +6 gp a piece.
 
-Ammo has nowhere in PF1 to store an enhancement bonus, masterwork or material, so
-Apply keeps them with the module and they don't show elsewhere on the sheet. Merciful ammo
+Apply fills in the item's own enhancement bonus, masterwork, and material, and this module puts
+them into effect when the ammo is fired. PF1 itself only stores them. Merciful ammo
 always deals nonlethal damage: its "deal lethal" toggle only appears when the launcher is
-merciful too. The combat tab's damage column shows the launcher only. If you also use
-roll-bonuses' own ammunition fields, don't fill in an enhancement bonus in both.
+merciful too. The combat tab's damage column shows the launcher only.
 
 ### Staves
 
@@ -140,7 +151,7 @@ level 1/2. Two spells of the same level price the one that spends more charges f
 is twice that plus the abilities, with costly material components (enough for 50 uses, divided by
 charges) added once. That reproduces most core staves' book prices.
 
-**Apply** writes the price, caster level, aura (the school of the highest-level spell), and the
+**Apply** writes the price (on a quarterstaff, next to the weapon's own), caster level, aura (the school of the highest-level spell), and the
 charges, and adds one action per spell action, named with its charge cost ("Fireball (2
 charges)"). Each is a copy of the spell's own action: applying again rebuilds the copies from the
 spells, so edit the spell, not the action. Actions you added yourself are left alone.
@@ -180,8 +191,7 @@ carry rules of their own:
   for speed and other limits. Proficiency still uses the real category. This applies
   whether or not the armor went through Apply.
 - **Adamantine armor** grants DR 1/– (light), 2/– (medium) or 3/– (heavy). Apply adds
-  it as an entry in the armor's damage reduction list, which needs **PF1 Defense
-  Manager**. Shields don't get DR.
+  it to the armor's own Damage Reduction. Shields don't get DR.
 
 **Kanthaal Steel** (homebrew, shown when *Include homebrew content* is on) combines
 mithral, adamantine and cold iron:
@@ -193,7 +203,7 @@ mithral, adamantine and cold iron:
 - Weapons: a +1 enhancement bonus to attack and damage that doesn't stack with any
   other enhancement bonus and doesn't make the weapon magic. They count as adamantine
   (ignoring hardness below 20), cold iron and mithral against damage reduction.
-- Price: it has none, so Apply sets the item's value to 0. The cost readout still
+- Price: it has none, so the item is worth 0. The cost readout still
   shows what the enchantments would cost: +2,000 gp per point on armor and +4,000 gp
   per point on weapons, and fixed-cost abilities cost 50% more.
 - Not yet modelled: the +50% hit points, crafting and rarity.
@@ -300,6 +310,24 @@ damage*.
 > Damage reduction is only calculated in the **apply-damage dialog**. If damage is
 > applied without it (shift-click, or an automation module that skips it), PF1
 > applies no DR at all and there is nothing to bypass.
+
+## Items from Foundry v13
+
+The first time a GM opens the world, items that went through Apply on Foundry v13 are brought up to
+date, after PF1's own migration. Their finished price goes back to the mundane one, and what was
+stored with the module (an ammo item's bonus and material, adamantine armor's DR) moves to the item's
+own fields. Leave the module on when you first open the world: PF1 gives actions and changes new ids
+as it converts them, and this module makes it keep the old ones.
+
+Compendiums are not included. To check them, and then update the unlocked ones:
+
+```js
+const api = game.modules.get("pf1-magic-equipment").api;
+await api.migrate({ packs: true });                  // report only, in the console
+await api.migrate({ dryRun: false, packs: true });
+```
+
+An item with no linked base is listed as a problem and left alone. Link one and Apply.
 
 ## Scripting API
 

@@ -130,10 +130,18 @@ export function masterworkBaseCost(kind = 'weapon') {
  * Special materials — sourced from the native PF1 registry at runtime.
  * ------------------------------------------------------------------------ */
 
+/** Material ids PF1 v12 renamed, for configs stored before it. */
+const RENAMED_MATERIALS = { pyresteel: 'pyreSteel' };
+
+/** A stored material id as PF1 names it now. */
+export function materialId(key) {
+  return RENAMED_MATERIALS[key] ?? key ?? '';
+}
+
 /** Get a registry Material by id, or null. */
 export function getMaterial(key) {
   if (!key) return null;
-  return globalThis.pf1?.registry?.materials?.get(key) ?? null;
+  return globalThis.pf1?.registry?.materials?.get(materialId(key)) ?? null;
 }
 
 const TRAITS = { ...MATERIAL_TRAITS, ...HOMEBREW_MATERIAL_TRAITS };
@@ -154,7 +162,7 @@ export function isHomebrewMaterial(mat) {
 }
 
 /**
- * Whether a material can be ammunition. PF1's `isAllowed` has no case for loot, so this
+ * Whether a material can be ammunition. PF1's `isAllowed` has no case for ammunition, so this
  * stands in for it: a material with its own per-piece ammunition price, or one allowed
  * on ranged weapons (cold iron, priced as a multiplier). DESIGN.md §14.3
  */

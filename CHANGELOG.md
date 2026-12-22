@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+### Changed
+- **Requires Foundry v14 and PF1 v12.** Use an earlier version on Foundry v13.
+- **An item's price and weight fields keep the mundane numbers.** PF1 v12 works out what an item is
+  worth from them; this module supplies the masterwork, material, and enchantment amounts, including
+  special abilities and the weapon materials PF1 leaves out.
+- **Items from Foundry v13 are updated the first time a GM opens the world,** after PF1's own
+  migration. For compendiums, see the README.
+- **Ammunition's enhancement bonus, masterwork, and material** are stored in PF1's own fields and
+  show on its sheet.
+- **Adamantine and Kanthaal armor's DR** is written to the armor's own Damage Reduction. PF1 Defense
+  Manager is no longer needed for it.
+- **Bane and Furious raise the enhancement bonus itself,** so the card shows one "+3" from Bane instead
+  of +1 and +2.
+- Notes about energy resistance and fortification show on AC, and notes about one skill show on that
+  skill only.
+- The cost of a double weapon's other end is counted as you change it, without applying the weapon again.
+- The Magic Equipment and Staff sections follow the sheet's Play mode and the dark theme.
+
+### Fixed
+- **Mind Buttressing's +2 on Will saves and Amorphous's +5 Escape Artist** never applied; only their
+  notes did. The update of Foundry v13 items adds them to armor that has these abilities.
+- Mind Buttressing's bonus is a resistance bonus and Brawling's an enhancement bonus, so they no
+  longer stack with others of the same type.
+- A silvered weapon with no other special material gets past DR/silver. PF1 v12 misses it.
+- Bucklers use a material's buckler price where it has one.
+
+- Critical damage that PF1 Critical Effects rolls later from the card includes the fired ammunition's
+  abilities and those lent to the weapon for that attack.
+
+### Removed
+- Notes that never appeared on any roll: Impervious, Cushioned, Restful, Comfort, Glamered,
+  Burdenless, Heraldic, and Fitting.
+
 ### Added
 - **Staves.** Equipment of type Other gets a **Staff** checkbox and a Staff section: caster
   level, the class list spells are priced on, charges, spells added by drag or by name, and
@@ -37,12 +70,12 @@
 - **Kanthaal Steel** (homebrew) now has its full rules: hardness 20, half weight,
   mithral's armor adjustments (spell failure no lower than 5%), armor DR, a built-in
   +1 enhancement bonus on weapons, and counting as adamantine, cold iron, and mithral
-  against DR and hardness. It has no set price, so Apply writes 0 gp; the cost readout
+  against DR and hardness. It has no set price, so it is worth 0 gp; the cost readout
   still shows what the enchantments cost, including Kanthaal's surcharge.
 - **Mithral and Kanthaal armor counts as one category lighter** for speed and other
   limits, while proficiency still uses the real category.
 - **Adamantine and Kanthaal armor grant DR** (1/– light, 2/– medium, 3/– heavy, by the
-  armor's real category) through PF1 Defense Manager. Re-apply existing adamantine
+  armor's real category). Re-apply existing adamantine
   armor to add it.
 - **Magic Equipment Abilities is now Weapon Abilities (magic equipment)**, and each
   ability on it has an optional **Only if** formula, resolved against the bonus's item at

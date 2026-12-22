@@ -111,7 +111,7 @@ export function registerSettings() {
 /**
  * Read one of our settings, tolerating being called before `init` has registered
  * them. PF1 builds its registries from inside the `init` hook and system listeners
- * run before module ones, so anything reachable from `pf1Register*` can be asked for
+ * run before module ones, so anything reachable from `pf1.register.*` can be asked for
  * a setting that does not exist yet; `game.settings.get` throws in that window.
  */
 function readSetting(key) {

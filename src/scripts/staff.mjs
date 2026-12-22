@@ -4,6 +4,7 @@
 // (§16.6), holding (§16.8) and recharging (§16.9) build on what Apply writes here.
 
 import { MODULE_ID, FLAGS, loc } from './config.mjs';
+import { currentPrice, storedPrice } from './price.mjs';
 import { computeStaffCost, defaultStaffConfig, newSpellRow, rowLevel, rowCharges } from './staff-calc.mjs';
 
 /** Item flag marking an equipment item as a staff. */
@@ -29,7 +30,7 @@ export function isWeaponStaff(item) {
 export function canBeStaff(item) {
   if (item?.type === 'equipment') return item.system?.subType === 'other';
   if (item?.type !== 'weapon') return false;
-  return (item.system?.baseTypes ?? []).some((t) => String(t).toLowerCase() === 'quarterstaff');
+  return [...(item.system?.baseTypes ?? [])].some((t) => String(t).toLowerCase() === 'quarterstaff');
 }
 
 /** The staff config (defaults merged with what is stored). */
@@ -86,7 +87,7 @@ function isSpellDoc(doc) {
  */
 export async function setStaffMark(item, on) {
   if (!on) return item.update({ [`flags.${MODULE_ID}.${STAFF_FLAG}`]: false });
-  const sys = item.system ?? {};
+  const sys = item._source.system;
   const update = { [`flags.${MODULE_ID}.${STAFF_FLAG}`]: true };
   // A weapon keeps its own type; it is a staff as well (§16.15).
   if (item.type !== 'weapon') Object.assign(update, { 'system.subType': 'other', 'system.slot': 'slotless' });
@@ -126,6 +127,13 @@ export function staffActionMark(action) {
   return mark && typeof mark === 'object' ? mark : null;
 }
 
+/** Copies of an item's stored actions, in order. */
+export function actionsOf(item) {
+  return Object.entries(item?._source?.system?.actions ?? {})
+    .map(([_id, action]) => ({ ...foundry.utils.deepClone(action), _id }))
+    .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+}
+
 /** Action flag marking a staff's Recharge action (§16.9). */
 export const RECHARGE_FLAG = 'staffRecharge';
 
@@ -150,7 +158,7 @@ function rechargeAction(id) {
     img: 'icons/magic/light/beam-rays-blue.webp',
     actionType: 'other',
     activation: { type: 'special', cost: 1, unchained: { type: 'special', cost: 1 } },
-    uses: { autoDeductChargesCost: '0', self: { value: 0, maxFormula: '', per: '' } },
+    uses: { cost: '0' },
     flags: { [MODULE_ID]: { [RECHARGE_FLAG]: true } },
   };
 }
@@ -167,7 +175,7 @@ function staffAction(source, { row, level, charges, spellName, spellImg, many, i
   const label = chargesLabel(charges);
   a.name = many ? `${spellName}: ${source.name} (${label})` : `${spellName} (${label})`;
   if (!a.img && spellImg) a.img = spellImg;
-  a.uses = { ...(a.uses ?? {}), autoDeductChargesCost: String(charges), self: { value: 0, maxFormula: '', per: '' } };
+  a.uses = { cost: String(charges) };
   if (a.save?.type) {
     const offset = String(a.save.dc ?? '').trim();
     a.save.dc = `10 + @sl + @ablMod + @staff.dc${offset ? ` + (${offset})` : ''}`;
@@ -180,16 +188,16 @@ function staffAction(source, { row, level, charges, spellName, spellImg, many, i
   return a;
 }
 
-/**
- * A weapon staff's own weapon price, which its staff price is added to (§16.15): what the
- * weapon Apply last wrote, else, the first time it's made a staff, the price it had.
- */
+/** A weapon staff's own price as a weapon, without what the staff adds to it (§16.15), in gp. */
 export function weaponPart(item) {
   if (item?.type !== 'weapon') return 0;
-  const applied = item.getFlag?.(MODULE_ID, FLAGS.applied) ?? {};
-  if (Number.isFinite(Number(applied.weaponPrice)) && applied.weaponPrice !== undefined) return Number(applied.weaponPrice) || 0;
-  if (applied.staff) return Number(applied.staff.weaponPrice) || 0;
-  return Number(item.system?.price) || 0;
+  const staff = isStaff(item) ? Number(item.flags?.[MODULE_ID]?.[FLAGS.applied]?.staffPrice) || 0 : 0;
+  return currentPrice(item) - staff;
+}
+
+/** What the item is priced at now as a staff, in gp: a weapon staff's price includes the weapon's. */
+export function staffPrice(item) {
+  return isWeaponStaff(item) ? currentPrice(item) : storedPrice(item?._source?.system?.price);
 }
 
 /** Localized names of the staff's highest-level schools, or one school key. */
@@ -229,21 +237,20 @@ export async function applyStaff(item, { resolveSpell = (uuid) => fromUuid(uuid)
   }
 
   const cost = staffCost(item, config);
-  const current = item.toObject().system?.actions ?? [];
+  const current = actionsOf(item);
+  const actions = {};
   // PF1 charges an item's uses to every action by default, a weapon's Attack included:
   // an action of the user's own that names no charge cost spends none of the staff's.
-  const kept = current.filter((a) => !isAppliedAction(a)).map((a) => {
-    const cost = a.uses?.autoDeductChargesCost;
-    return cost === undefined || cost === null || cost === '' ? { ...a, uses: { ...(a.uses ?? {}), autoDeductChargesCost: '0' } } : a;
-  });
+  const kept = current.filter((a) => !isAppliedAction(a));
+  for (const a of kept) if (!a.uses?.cost) actions[a._id] = { uses: { cost: '0' } };
   const previous = current.filter((a) => staffActionMark(a));
   const recharge = config.noRecharge === true
     ? []
-    : [rechargeAction(current.find(staffRechargeMark)?._id ?? foundry.utils.randomID(16))];
+    : [rechargeAction(current.find(staffRechargeMark)?._id ?? foundry.utils.randomID(8))];
   const idFor = (rowId, sourceId) => previous.find((a) => {
     const m = staffActionMark(a);
     return m.row === rowId && m.source === sourceId;
-  })?._id ?? foundry.utils.randomID(16);
+  })?._id ?? foundry.utils.randomID(8);
 
   const spellActions = [];
   const appliedRows = [];
@@ -251,32 +258,37 @@ export async function applyStaff(item, { resolveSpell = (uuid) => fromUuid(uuid)
     const level = rowLevel(row, config.spellList);
     const charges = rowCharges(row);
     const doc = docs.get(row.id);
-    let actions;
+    let own;
     if (doc) {
-      const sources = doc.toObject().system?.actions ?? [];
-      actions = sources.map((source) => staffAction(source, {
+      const sources = actionsOf(doc);
+      own = sources.map((source) => staffAction(source, {
         row, level, charges, spellName: doc.name, spellImg: doc.img, many: sources.length > 1, id: idFor(row.id, source._id),
       }));
     } else {
-      actions = previous.filter((a) => staffActionMark(a).row === row.id);
+      own = previous.filter((a) => staffActionMark(a).row === row.id);
     }
-    spellActions.push(...actions);
-    appliedRows.push({ id: row.id, uuid: row.uuid, level, charges, actionIds: actions.map((a) => a._id) });
+    spellActions.push(...own);
+    appliedRows.push({ id: row.id, uuid: row.uuid, level, charges, actionIds: own.map((a) => a._id) });
   }
 
-  const sys = item.system ?? {};
+  // Ours go after the item's own actions, each written whole over what the last Apply left.
+  let sort = Math.max(0, ...kept.map((a) => a.sort ?? 0));
+  for (const a of [...spellActions, ...recharge]) {
+    actions[a._id] = _replace({ ...a, sort: (sort += CONST.SORT_INTEGER_DENSITY) });
+  }
+  for (const a of current) if (isAppliedAction(a) && !actions[a._id]) actions[a._id] = _del;
+
+  const sys = item._source.system;
   const max = Math.max(1, Math.floor(Number(config.maxCharges) || 10));
   const firstApply = !item.getFlag(MODULE_ID, FLAGS.applied)?.staff;
   const value = Number(sys.uses?.value) || 0;
   const aura = auraFrom(cost.topSchools);
-  const weaponPrice = weaponPart(item);
 
   const update = {
     system: {
-      price: cost.price + weaponPrice,
       cl: cost.cl,
       aura,
-      actions: [...kept, ...spellActions, ...recharge],
+      actions,
       uses: {
         per: 'charges',
         maxFormula: String(max),
@@ -293,12 +305,14 @@ export async function applyStaff(item, { resolveSpell = (uuid) => fromUuid(uuid)
             spellList: config.spellList,
             rechargeLevel: cost.rechargeLevel,
             noRecharge: config.noRecharge === true,
-            weaponPrice,
           },
+          // A weapon staff keeps its weapon's price; price.mjs adds this to it (§16.15).
+          staffPrice: isWeaponStaff(item) ? cost.price : 0,
         },
       },
     },
   };
+  if (!isWeaponStaff(item)) update.system.price = { base: cost.price, unit: pf1.config.currency.standard };
   if (!sys.unidentified?.name) update.system.unidentified = { name: loc('PF1ME.Staff.UnidentifiedName') };
 
   await item.update(update);

@@ -20,7 +20,7 @@ export function getSingleTargetActor() {
 export function alignmentOf(actor) {
   const code = actor?.system?.details?.alignment;
   if (!code) return null;
-  return globalThis.pf1?.utils?.parseAlignment?.(code) ?? null;
+  return globalThis.pf1?.utils?.Alignment?.parse(code) ?? null;
 }
 
 /** Set of PF1 creature-type keys for an actor (e.g. "dragon"). */
@@ -53,8 +53,8 @@ export function isRaging(actor) {
   for (const item of actor.items ?? []) {
     if (item.type !== 'buff' || !item.isActive) continue;
     if (names.includes(item.name?.toLowerCase())) return true;
-    const bool = item.system?.flags?.boolean;
-    if (bool) for (const f of flags) if (bool[f]) return true;
+    const own = item.system?.flags?.boolean;
+    if (own && flags.some((f) => own.has(f))) return true;
   }
 
   // Aggregated boolean flags (active items only) as a fallback.

@@ -4,6 +4,8 @@
     "PREFIX": "pf1me-"
   },
   "files": [
+    "migration/keep-ids.mjs",
+    "sheet/inject.mjs",
     "spell-slots/slot-picker.mjs",
     "spell-slots/slot-picker.css"
   ]

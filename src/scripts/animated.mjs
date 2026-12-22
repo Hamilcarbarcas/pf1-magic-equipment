@@ -50,7 +50,7 @@ function buffData(shield) {
       subType: 'item',
       active: true,
       duration: { value: String(ROUNDS), units: 'round', end: 'turnStart' },
-      flags: { boolean: { [ANIMATED_FLAG]: true }, dictionary: {} },
+      flags: { boolean: [ANIMATED_FLAG] },
       description: {
         value: `<p>${shield.name} defends on its own for 4 rounds, leaving its hand free. Its armor check penalty, arcane spell failure, and nonproficiency still apply. Grasping it with a free hand ends the animation. Once it ends, the shield can't be animated again for 4 rounds.</p>`,
       },
@@ -60,7 +60,7 @@ function buffData(shield) {
 }
 
 /**
- * pf1PreActionUse: refuse Animate on an unequipped shield, one already animated, or one still
+ * pf1.action.prepared: refuse Animate on an unequipped shield, one already animated, or one still
  * cooling down. Runs before PF1 spends charges or posts the card.
  */
 export function onPreAnimateUse(actionUse) {
@@ -80,7 +80,7 @@ export function onPreAnimateUse(actionUse) {
   return false;
 }
 
-/** pf1PostActionUse: put the animation buff on the wielder. */
+/** pf1.action.finished: put the animation buff on the wielder. */
 export async function onAnimateUse(actionUse) {
   if (!isAnimateUse(actionUse) || !actionUse.actor) return;
   const shield = actionUse.item;

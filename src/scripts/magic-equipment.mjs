@@ -1,18 +1,20 @@
 // Entry point: register the item-sheet injection and expose a small API.
 
 import { MODULE_ID, itemKind, catalogKinds } from './config.mjs';
-import { injectSection } from './sheet.mjs';
+import { registerSections } from './sheet.mjs';
+import { priceComponents, weightComponents } from './price.mjs';
+import { MIGRATED_SETTING, migrate, migrateWorldOnce } from './migrate.mjs';
 import {
-  getConfig, setConfig, setBaseItem, clearBaseItem, resolveBase, applyToItem, remapAppliedChangeIds,
+  getConfig, setConfig, setBaseItem, clearBaseItem, resolveBase, applyToItem,
 } from './item-config.mjs';
 import {
-  onPreDamageRoll, onPreAttackRoll, onCreateActionUse, onPreDisplayActionUse,
+  onConfigureDamage, onConfigureAttack, onKeepCritInputs, onInitAction, onPrepared, onConfigureMessage,
   patchActionUse, patchDamageDisplay, patchApplyDamage, registerWrapper,
 } from './engine.mjs';
+import { keepIds } from '../common/migration/keep-ids.mjs';
 import { registerHandler, getHandler, hasHandler } from './ability-handlers.mjs';
 // Side-effect import: registers the armor and shield ability handlers.
 import './armor-handlers.mjs';
-import './action-flags.mjs';
 import { onAnimateUse, onAnimationDeleted, onAnimationEnded, onPreAnimateUse } from './animated.mjs';
 import { listAbilities, getAbility } from './data.mjs';
 import { registerSettings } from './settings.mjs';
@@ -32,46 +34,51 @@ import {
 // fires its registration hook during system setup, so the listener must exist first.
 Hooks.once('init', registerSettings);
 registerMaterials();
+// Apply remembers its changes and actions by id: PF1 v12 must keep the ids when it converts v11 data.
+Hooks.once('init', keepIds);
 
-// Lighter armor categories feed actor data prep, which runs before `setup`, so this one
-// wrapper goes in at `init`.
+// Lighter armor categories and weight feed actor data prep, which runs before `setup`.
 Hooks.once('init', () => {
-  registerWrapper('pf1.documents.item.ItemEquipmentPF.prototype.applyEquippedEffects', lightenArmorCategory);
+  registerWrapper('pf1.models.item.EquipmentModel.prototype.applyEquippedEffects', lightenArmorCategory);
+  registerWrapper('pf1.models.item.abstract.PhysicalItemModel.prototype.getWeightComponents', weightComponents);
+  registerWrapper('pf1.models.item.abstract.PhysicalItemModel.prototype.getPriceComponents', priceComponents);
+  game.settings.register(MODULE_ID, MIGRATED_SETTING, { scope: 'world', config: false, type: Boolean, default: false });
 });
 
 // UI
-Hooks.on('renderItemSheet', injectSection);
+Hooks.once('init', registerSections);
 
 // Use-time injection engine
-Hooks.on('pf1PreDamageRoll', onPreDamageRoll);
-Hooks.on('pf1PreAttackRoll', onPreAttackRoll);
-Hooks.on('pf1CreateActionUse', onCreateActionUse);
+Hooks.on('pf1.action.init', onInitAction);
+Hooks.on('pf1.action.attack.configure', onConfigureAttack);
+Hooks.on('pf1.action.damage.configure', onConfigureDamage);
+Hooks.on('pf1CriticalEffects.keepCritInputs', onKeepCritInputs);
+Hooks.on('pf1.action.prepared', onPrepared);
 // Last hook before the card is created: snapshot the use's DR bypass onto it.
-Hooks.on('pf1PreDisplayActionUse', onPreDisplayActionUse);
+Hooks.on('pf1.action.message.configure', onConfigureMessage);
 // Animated shields (§12.9): Animate is refused while animated or cooling down; using it starts
 // the buff; the buff ending starts the cooldown.
-Hooks.on('pf1PreActionUse', onPreAnimateUse);
-Hooks.on('pf1PostActionUse', onAnimateUse);
+Hooks.on('pf1.action.prepared', onPreAnimateUse);
+Hooks.on('pf1.action.finished', onAnimateUse);
 Hooks.on('updateItem', onAnimationEnded);
 Hooks.on('deleteItem', onAnimationDeleted);
 // Staves (§16.6): the wielder's caster level, spell level, and DC on the staff's spell actions.
-Hooks.on('pf1GetRollData', onStaffRollData);
+Hooks.on('pf1.rollData', onStaffRollData);
 // Transient roll-bonuses grants are released in a `finally` around ActionUse.process
-// (see engine.patchActionUse) — not here, because pf1PostActionUse never fires when
+// (see engine.patchActionUse) — not here, because pf1.action.finished never fires when
 // the attack dialog is cancelled.
-// Wrap PF1 methods once its namespace exists: placeholder footnotes on the attack
-// card, injected damage in the combat-tab damage column, and DR bypass at apply time.
+// Wrap PF1 methods: the end of a use, injected damage in the combat-tab damage column, and
+// DR bypass at apply time.
 Hooks.once('setup', () => {
   patchActionUse();
   patchDamageDisplay();
   patchApplyDamage();
-  // Keep the applied Change ids valid when a configured item is added to an actor.
-  registerWrapper('pf1.documents.item.ItemPF.prototype._preCreate', remapAppliedChangeIds);
   // Staves take a hand through pf1-equipment-profiles, whose api is set at its own init (§16.8).
   registerStaffHeld();
 });
 
 Hooks.once('ready', () => {
+  migrateWorldOnce().catch((err) => console.error(`${MODULE_ID} | updating stored items failed`, err));
   const mod = globalThis.game?.modules?.get(MODULE_ID);
   if (mod) {
     mod.api = {
@@ -95,6 +102,10 @@ Hooks.once('ready', () => {
       },
       // every id `setBypass` accepts, as { key, label, group }
       bypass: { choices: bypassChoices },
+      // bring items stored by the Foundry v13 version up to date:
+      //   await api.migrate();                                   // report only
+      //   await api.migrate({ dryRun: false, packs: true });     // and unlocked compendiums
+      migrate,
       // let other mods implement/override ability effects
       abilities: { registerHandler, getHandler, hasHandler },
       // staves (DESIGN.md §16):

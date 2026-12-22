@@ -2,8 +2,8 @@
 // and ability modifier go into the staff's spell actions, and a use is checked against
 // the wielder's spell lists and hands first.
 //
-// The numbers are put in by a `pf1GetRollData` hook on the action, so sheet previews and
-// the use itself read the same values. The checks run before `ActionUse.process`, called
+// The numbers are put in by a `pf1.rollData` hook on the action, so sheet previews and
+// the use itself read the same values. The checks run before `ActionUse#process`, called
 // from the module's one process wrapper (engine.mjs); each warns and can be overridden.
 
 import { MODULE_ID, loc } from './config.mjs';
@@ -30,15 +30,16 @@ function epHands() {
  * The class tag whose list a book casts from: the list pf1-enhanced-links set on it,
  * else its class's own list.
  */
-export function bookListTag(actor, bookId, book) {
-  const set = actor?.flags?.[ENHANCED_LINKS]?.bookLists?.[bookId];
+export function bookListTag(book) {
+  // A book is a spellcasting item's data, and the list is a flag on that item.
+  const set = book?.parent?.flags?.[ENHANCED_LINKS]?.listTag;
   if (set) return set;
   const tag = book?.class ?? '';
   return SHARED_LISTS[tag] ?? tag;
 }
 
 /**
- * The wielder's book for a staff spell: of the books in use whose list has the spell,
+ * The wielder's book for a staff spell: of the books whose list has the spell,
  * the one with the highest caster level (first on a tie). Null when none has it.
  *
  * @param {Actor} actor
@@ -50,7 +51,7 @@ export function staffBook(actor, classes) {
   if (!levels.size) return null;
   let best = null;
   for (const [id, book] of castingBooks(actor)) {
-    const tag = bookListTag(actor, id, book);
+    const tag = bookListTag(book);
     if (!levels.has(tag)) continue;
     const cl = Number(book.cl?.total) || 0;
     if (!best || cl > best.cl) best = { id, book, level: levels.get(tag), cl };
@@ -58,10 +59,10 @@ export function staffBook(actor, classes) {
   return best;
 }
 
-/** `[id, book]` for the books in use that cast from a class list. */
+/** `[id, book]` for the books that cast from a class list. */
 function castingBooks(actor) {
-  return Object.entries(actor?.system?.attributes?.spells?.spellbooks ?? {})
-    .filter(([id, book]) => book?.inUse && id !== 'spelllike' && book.class && book.class !== '_hd');
+  return Object.entries(actor?.system?.spells ?? {})
+    .filter(([, book]) => book?.class && book.class !== '_hd');
 }
 
 /**
@@ -71,8 +72,8 @@ function castingBooks(actor) {
 export function staffBooks(actor, rows) {
   const lists = (rows ?? []).map((r) => classLevels(r.classes)).filter((m) => m.size);
   return castingBooks(actor)
-    .filter(([id, book]) => {
-      const tag = bookListTag(actor, id, book);
+    .filter(([, book]) => {
+      const tag = bookListTag(book);
       return lists.some((m) => m.has(tag));
     })
     .map(([id]) => id);
@@ -101,7 +102,7 @@ export function staffCastData(item, mark, rollData = {}) {
   if (!found) return { cl: staffCl, sl: rowLevel, ablMod: Math.floor(rowLevel / 2), dc: 0, bookId: null };
 
   const school = row.school;
-  const schools = rollData.attributes?.spells?.school ?? {};
+  const schools = rollData.magic?.school ?? {};
   const wielderCl = (Number(found.book.cl?.total) || 0) + (Number(schools[school]?.cl) || 0);
   const ability = found.book.ability;
   const ablMod = ability ? Number(rollData.abilities?.[ability]?.mod) || 0 : 0;
@@ -110,7 +111,7 @@ export function staffCastData(item, mark, rollData = {}) {
 }
 
 /**
- * `pf1GetRollData` on a staff spell action: put the wielder's numbers in. The action
+ * `pf1.rollData` on a staff spell action: put the wielder's numbers in. The action
  * computed its DC before this hook ran, so it is computed again here.
  */
 export function onStaffRollData(doc, rollData) {
@@ -124,8 +125,9 @@ export function onStaffRollData(doc, rollData) {
     rollData.sl = cast.sl;
     rollData.ablMod = cast.ablMod;
     rollData.staff = { dc: cast.dc, book: cast.bookId };
-    if (cast.bookId) rollData.spellbook = rollData.spells?.[cast.bookId];
-    if (doc.hasSave && typeof doc.getDC === 'function') rollData.dc = doc.getDC(rollData);
+    // PF1 has this shortcut only on a spell of the profile's own.
+    if (cast.bookId) rollData.spellcasting = rollData.spells?.[cast.bookId];
+    if (doc.hasSave) rollData.dc = doc.getDC(rollData);
   } catch (err) {
     console.error(`${MODULE_ID} | staff roll data for "${item?.name}" failed`, err);
   }
@@ -160,15 +162,13 @@ export const esc = (s) => foundry.utils.escapeHTML(String(s ?? ''));
  * @returns {Promise<boolean>}
  */
 export async function staffCastGate(actionUse) {
-  const action = actionUse?.action ?? actionUse?.shared?.action;
+  const { action, item } = actionUse;
   const mark = staffActionMark(action);
   if (!mark) return true;
-  const item = actionUse.item ?? action.item;
   const actor = item?.actor;
   if (!isStaff(item) || !actor) return true;
   // Out of charges: PF1 says so itself, so don't ask anything first.
-  const charges = Number(item.charges ?? item.system?.uses?.value);
-  if (Number.isFinite(charges) && charges < (Number(action.uses?.autoDeductChargesCost) || 1)) return true;
+  if (item.charges < (Number(action.uses?.cost) || 1)) return true;
 
   if (!epHands() && item.system?.equipped !== true) {
     const ok = await confirm(loc('PF1ME.Staff.NotHeld.Title'), loc('PF1ME.Staff.NotHeld.Body', { item: esc(item.name) }));

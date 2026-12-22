@@ -1,10 +1,11 @@
 // Pure calculation: enhancement equivalent, fully-inclusive cost + breakdown,
-// and the "easy-bucket" derived stats. No Foundry document writes happen here —
+// and the "easy-bucket" derived stats. No Foundry document writes happen here:
 // callers feed in a base snapshot and the config, and get numbers back.
 
-import { getAbility, enhBandCost, masterworkBaseCost, getMaterial, materialTraits, priceTable } from './data.mjs';
+import { getAbility, enhBandCost, masterworkBaseCost, getMaterial, materialId, materialTraits, priceTable } from './data.mjs';
 import { MAX_ENH_EQUIVALENT, AMMO_BATCH, itemKind, loc } from './config.mjs';
 import { isListedMasterworkMaterial } from './settings.mjs';
+import { currentPrice, weightChange } from './price.mjs';
 
 /**
  * @typedef {object} BaseStats  Numbers taken from the linked base (unmodified) item.
@@ -14,7 +15,7 @@ import { isListedMasterworkMaterial } from './settings.mjs';
  * @property {number} hpBase    base hp (`system.hp.base`, pre-size/pre-enh)
  * @property {number} [armorValue] armor/shield AC bonus (`system.armor.value`)
  * @property {number} [maxDex]  max Dex bonus (`system.armor.dex`), null = unlimited
- * @property {number} [acp]     armor check penalty (`system.armor.acp`)
+ * @property {number} [acp]     armor check penalty before masterwork (`system.armor.acp`)
  * @property {number} [asf]     arcane spell failure % (`system.spellFailure`)
  */
 
@@ -34,8 +35,8 @@ function materialPriceKeys(item) {
       }
     case 'shield':
       // Bucklers have their own (cheaper) entry on some materials; fall back to the
-      // generic shield price when a material doesn't distinguish them.
-      return item?.system?.equipmentSubtype === 'buckler' ? ['buckler', 'shield'] : ['shield'];
+      // generic shield price when a material doesn't distinguish them. PF1's subtype for one is `other`.
+      return item?.system?.equipmentSubtype === 'other' ? ['buckler', 'shield'] : ['shield'];
     case 'weapon':
     default:
       switch (item?.system?.weaponSubtype) {
@@ -47,6 +48,9 @@ function materialPriceKeys(item) {
       }
   }
 }
+
+/** To the copper piece; ammunition is priced per piece, where a cp is real (an arrow is 0.05 gp). */
+export const cents = (gp) => Math.round((gp || 0) * 100) / 100;
 
 /**
  * One head of a double weapon is priced as a one-handed weapon (RAW: alchemical silver, +90 gp
@@ -67,7 +71,8 @@ function flatMaterialPrice(mat, keys) {
 }
 
 /**
- * A material's price surcharge over the base (multiplier + flat OR per-pound).
+ * A material's price surcharge over the base: `scaled` from its multiplier, which grows with
+ * the item's size as the base price does, and `flat` (a set price OR per pound).
  *
  * `perPound` is the fallback for item kinds the material doesn't price explicitly —
  * mithral lists 500 gp/lb *and* flat armor/shield prices, and the registry marks the
@@ -75,11 +80,11 @@ function flatMaterialPrice(mat, keys) {
  * charging both would price a mithral chain shirt at four times RAW.
  */
 function rawMaterialSurcharge(mat, basePrice, baseWeight, keys) {
-  if (!mat) return 0;
+  if (!mat) return { scaled: 0, flat: 0 };
   const flat = flatMaterialPrice(mat, keys);
   const mult = mat.price?.multiplier ?? 1;
   const perPound = flat ? 0 : (mat.price?.perPound ?? 0);
-  return basePrice * (mult - 1) + flat + perPound * baseWeight;
+  return { scaled: basePrice * (mult - 1), flat: flat + perPound * baseWeight };
 }
 
 /** Whether a material prices this item kind per pound (darkwood) rather than flat. */
@@ -143,8 +148,8 @@ export function enhancementEquivalent(config, kind = 'weapon') {
 /**
  * Fully-inclusive cost + itemized breakdown + the effective masterwork state.
  *
- * For an end of a double weapon (§15), `total` is what the end's own work costs, which Apply adds
- * to the weapon; for the weapon, `total` includes what its other end added.
+ * For an end of a double weapon (§15), `total` is what the end's own work costs, which goes onto
+ * the weapon's price; for the weapon, `total` includes what its other end added.
  * @param {{ item: object, base: BaseStats, config: object, end?: object|null, object?: BaseStats|null }} args
  *   `end` from ends.endContext; `object` the whole weapon's base stats, when `item` is an end.
  */
@@ -153,7 +158,9 @@ export function computeCost({ item, base, config, end = null, object = null }) {
   const mwkBase = masterworkBaseCost(kind);
   const mat = getMaterial(config.materialKey);
   const traits = materialTraits(mat);
-  const basePrice = base.price || 0;
+  // PF1 prices an unusual size as a multiple of the base price.
+  const sizeMult = item?.system?.getSizeCostMultiplier?.() ?? 1;
+  const basePrice = (base.price || 0) * sizeMult;
   // What a material is priced on: the item, or this end's half of the whole weapon.
   const share = end?.share ?? 1;
   const whole = end?.parent ? (object ?? { price: 0, weight: 0 }) : base;
@@ -168,16 +175,18 @@ export function computeCost({ item, base, config, end = null, object = null }) {
 
   // --- material surcharge (beyond the non-mwk base price) ---
   const keys = priceKeysFor(item, end);
-  let materialLine = 0;
+  let { scaled, flat } = rawMaterialSurcharge(mat, matPrice, matWeight, keys);
   if (mat) {
-    materialLine = rawMaterialSurcharge(mat, matPrice, matWeight, keys);
     // "per pound" materials (e.g. darkwood) are priced on top of a masterwork
     // version, so fold the mwk surcharge into the material line.
-    if (usesPerPound(mat, keys) && mwkIncludedInMaterial) materialLine += mwkBase;
+    if (usesPerPound(mat, keys) && mwkIncludedInMaterial) flat += mwkBase;
   }
   // Addon material (e.g. alchemical silver): a straight surcharge on top.
   const addonMat = getMaterial(config.addonKey);
-  if (addonMat) materialLine += rawMaterialSurcharge(addonMat, matPrice, matWeight, keys);
+  const addon = rawMaterialSurcharge(addonMat, matPrice, matWeight, keys);
+  scaled += addon.scaled;
+  flat += addon.flat;
+  const materialLine = scaled * sizeMult + flat;
 
   // --- enhancement (one band per pricing table) + fixed abilities ---
   const { totalEquivalent, byTable, fixed } = enhancementEquivalent(config, kind);
@@ -201,14 +210,22 @@ export function computeCost({ item, base, config, end = null, object = null }) {
   const priceless = traits.priceless === true;
   const otherEnds = end?.others.cost ?? 0;
   const total = priceless ? 0 : basePrice + materialLine + mwkLine + enhancementLine + otherEnds;
-  const currentPrice = end?.parent ? end.applied.cost : (item?.system?.price ?? 0);
+  const current = end?.parent ? end.applied.cost : currentPrice(item);
 
   const warnings = [];
   if (totalEquivalent > MAX_ENH_EQUIVALENT) warnings.push('overEnh');
 
   return {
     total,
-    delta: total - currentPrice,
+    delta: total - current,
+    // What Apply stores for price.mjs, in gp. A priceless item and an end have none of their own.
+    lines: priceless || end?.parent ? {} : {
+      scaled: cents(scaled),
+      material: cents(flat),
+      masterwork: cents(mwkLine),
+      enhancement: cents(enhancementLine),
+      equivalent: totalEquivalent,
+    },
     breakdown: {
       baseItem: basePrice,
       material: materialLine,
@@ -314,8 +331,8 @@ export function buildMagicName({ base, config, kind = 'weapon' }) {
 
 /**
  * The "easy-bucket" derived stats to write onto the item's native fields.
- * `system` auto-adds the enh mod to hardness/hp and size-scales hp, so we return
- * BASE values only. Armor and shields additionally get the material's ACP, max-Dex
+ * `system` auto-adds the enh mod to hardness/hp, size-scales hp, and works out the material's
+ * weight, so we return BASE values only. Armor and shields additionally get the material's ACP, max-Dex
  * and spell-failure adjustments folded into their base numbers.
  * @param {{ item: object, base: BaseStats, config: object, end?: object|null, object?: BaseStats|null }} args
  */
@@ -326,31 +343,25 @@ export function computeDerived({ item, base, config, end = null, object = null }
   const addonMat = getMaterial(config.addonKey);
   const cost = computeCost({ item, base, config, end, object });
 
-  const weightMult = (mat?.weight?.multiplier ?? 1) * (addonMat?.weight?.multiplier ?? 1);
-  const weightBonusPerPound = (mat?.weight?.bonusPerPound ?? 0) + (addonMat?.weight?.bonusPerPound ?? 0);
-  // The material changes the weight of its own end only; an end's change goes onto the weapon.
-  const share = end?.share ?? 1;
-  const whole = end?.parent ? (object?.weight || 0) : (base.weight || 0);
-  const weightChange = whole * share * (weightMult + weightBonusPerPound - 1);
-  const weight = end?.parent ? 0 : whole + weightChange + (end?.others.weight ?? 0);
-
   const hardness = (mat && mat.hardness != null) ? mat.hardness : (base.hardness || 0);
 
-  // Ammunition is priced per piece, where fractions of a gold piece are real (an arrow is 0.05).
-  const roundPrice = (n) => Math.max(0, kind === 'ammo' ? Math.round(n * 100) / 100 : Math.round(n));
   const derived = {
     kind,
     aura: computeAura({ config, kind }),
-    price: end?.parent ? 0 : roundPrice(cost.total),
-    end: end?.parent ? { cost: roundPrice(cost.total), weight: weightChange } : null,
-    unidentifiedPrice: cost.priceless ? 0 : roundPrice(base.price || 0),
-    weight: Math.max(0, weight),
+    price: end?.parent || cost.priceless ? 0 : cents(base.price),
+    lines: cost.lines,
+    // An end's change in cost and weight goes onto the weapon (price.mjs).
+    end: end?.parent ? {
+      cost: cents(cost.total),
+      weight: (object?.weight || 0) * weightChange(end.share, config.materialKey, [config.addonKey]),
+    } : null,
+    weight: end?.parent ? 0 : (base.weight || 0),
     hardness,
     hpBase: base.hpBase, // material hp effect deferred; enh/size applied by system
     masterwork: cost.effectiveMasterwork,
     enh: config.enh || 0,
-    materialKey: config.materialKey || '',
-    addonKey: config.addonKey || '',
+    materialKey: materialId(config.materialKey),
+    addonKey: materialId(config.addonKey),
     cost,
   };
 

@@ -51,9 +51,9 @@ class Staff extends Doc {
     }
   }
 }
-const book = (cls, cl = 9) => ({ inUse: true, class: cls, ability: 'int', cl: { total: cl } });
+const book = (cls, cl = 9) => ({ class: cls, ability: 'int', cl: { total: cl } });
 const actor = (name, books, extra = {}) => new Doc({
-  name, type: 'character', isOwner: true, system: { attributes: { spells: { spellbooks: books } } }, ...extra,
+  name, type: 'character', isOwner: true, system: { spells: books }, ...extra,
 });
 const fighter = actor('Fighter', {});
 const wizard = actor('Wizard', { primary: book('wizard') });
@@ -147,8 +147,8 @@ check("can't be recharged", (await rechargeStaff(makeStaff(wizard, { noRecharge:
 check('dialog cancelled', (await rechargeStaff(makeStaff(wizard), { deps: deps({ askRecharge: async () => null }) })) === 0);
 
 // -- the action use hand-off ---------------------------------------------------------------
-check('non-Recharge use passes through', (await staffRechargeUse({ shared: { action: { flags: {} } } })) === false);
-check('Recharge use taken over', (await staffRechargeUse({ item: makeStaff(fighter, { value: 10 }), shared: { action: { flags: { [ID]: { staffRecharge: true } } } } })) === true);
+check('non-Recharge use passes through', (await staffRechargeUse({ action: { flags: {} } })) === false);
+check('Recharge use taken over', (await staffRechargeUse({ item: makeStaff(fighter, { value: 10 }), action: { flags: { [ID]: { staffRecharge: true } } } })) === true);
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);

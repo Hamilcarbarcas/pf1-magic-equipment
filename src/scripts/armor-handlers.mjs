@@ -17,7 +17,7 @@
 // left unimplemented: those abilities still price, name and catalogue correctly, and
 // pick up handlers individually later. See DESIGN.md §12.4 buckets 2 and 3.
 
-import { registerHandler } from './ability-handlers.mjs';
+import { getHandler, registerHandler } from './ability-handlers.mjs';
 import { animateAction } from './animated.mjs';
 
 /* --------------------------------------------------------------------------
@@ -47,18 +47,18 @@ const both = (make) => [make('armor'), make('shield')];
 
 const SKILL_BONUSES = [
   // [key, skill, bonus, label]
-  ['Slick', 'esc', 5, 'Slick'],
-  ['ImprovedSlick', 'esc', 10, 'Improved Slick'],
-  ['GreaterSlick', 'esc', 15, 'Greater Slick'],
-  ['Shadow', 'ste', 5, 'Shadow'],
-  ['ImprovedShadow', 'ste', 10, 'Improved Shadow'],
-  ['GreaterShadow', 'ste', 15, 'Greater Shadow'],
-  ['Aquadynamic', 'swm', 5, 'Aquadynamic'],
-  ['ImprovedAquadynamic', 'swm', 10, 'Improved Aquadynamic'],
-  ['GreaterAquadynamic', 'swm', 15, 'Greater Aquadynamic'],
-  ['Corsair', 'acr', 5, 'Corsair'],
-  ['Jousting', 'rid', 5, 'Jousting'],
-  ['Amorphous', 'esc', 5, 'Amorphous'],
+  ['Slick', 'escapeArtist', 5, 'Slick'],
+  ['ImprovedSlick', 'escapeArtist', 10, 'Improved Slick'],
+  ['GreaterSlick', 'escapeArtist', 15, 'Greater Slick'],
+  ['Shadow', 'stealth', 5, 'Shadow'],
+  ['ImprovedShadow', 'stealth', 10, 'Improved Shadow'],
+  ['GreaterShadow', 'stealth', 15, 'Greater Shadow'],
+  ['Aquadynamic', 'swim', 5, 'Aquadynamic'],
+  ['ImprovedAquadynamic', 'swim', 10, 'Improved Aquadynamic'],
+  ['GreaterAquadynamic', 'swim', 15, 'Greater Aquadynamic'],
+  ['Corsair', 'acrobatics', 5, 'Corsair'],
+  ['Jousting', 'ride', 5, 'Jousting'],
+  ['Amorphous', 'escapeArtist', 5, 'Amorphous'],
 ].map(([key, skill, bonus, label]) => chg('armor', key, `skill.${skill}`, bonus, 'competence', label));
 
 /* --------------------------------------------------------------------------
@@ -67,12 +67,7 @@ const SKILL_BONUSES = [
 
 const FLAT_CHANGES = [
   // Mind buttressing: +2 resistance on Will saves (the possession immunity is a note).
-  chg('armor', 'MindButtressing', 'will', 2, 'resistance', 'Mind Buttressing'),
-  // Arrow catching: a flat +1 deflection to AC against ranged attacks. PF1 has no
-  // "vs ranged" AC target, so it lands on AC with the restriction as a note below.
-  chg('shield', 'ArrowCatching', 'ac', 1, 'deflection', 'Arrow Catching'),
-  // Rebounding: +2 enhancement to AC against thrown weapons — same caveat.
-  chg('shield', 'Rebounding', 'ac', 2, 'enhancement', 'Rebounding'),
+  chg('armor', 'MindButtressing', 'will', 2, 'resist', 'Mind Buttressing'),
 ];
 
 /* --------------------------------------------------------------------------
@@ -83,11 +78,11 @@ const FLAT_CHANGES = [
  * ------------------------------------------------------------------------ */
 
 const ACP_WAIVERS = [
-  anote('armor', 'Creeping', 'skill', "Creeping — this armour's check penalty does not apply to Stealth checks."),
-  anote('armor', 'Locksmith', 'skill', "Locksmith — this armour's check penalty does not apply to Disable Device checks."),
-  anote('armor', 'Buoyantlight', 'skill', "Buoyant — this armour imposes no check penalty on Swim checks."),
-  anote('armor', 'Buoyantmediumheavy', 'skill', "Buoyant — this armour imposes no check penalty on Swim checks."),
-  anote('shield', 'Buoyantshield', 'skill', 'Buoyant — this shield imposes no check penalty on Swim checks.'),
+  anote('armor', 'Creeping', 'skill.stealth', "Creeping — this armour's check penalty does not apply to Stealth checks."),
+  anote('armor', 'Locksmith', 'skill.disableDevice', "Locksmith — this armour's check penalty does not apply to Disable Device checks."),
+  anote('armor', 'Buoyantlight', 'skill.swim', "Buoyant — this armour imposes no check penalty on Swim checks."),
+  anote('armor', 'Buoyantmediumheavy', 'skill.swim', "Buoyant — this armour imposes no check penalty on Swim checks."),
+  anote('shield', 'Buoyantshield', 'skill.swim', 'Buoyant — this shield imposes no check penalty on Swim checks.'),
 ];
 
 /* --------------------------------------------------------------------------
@@ -100,14 +95,13 @@ const NOTES = [
   ...both((k) => anote(k, 'SpellResistance15', 'sr', 'Spell Resistance 15 while worn.')),
   ...both((k) => anote(k, 'SpellResistance17', 'sr', 'Spell Resistance 17 while worn.')),
   ...both((k) => anote(k, 'SpellResistance19', 'sr', 'Spell Resistance 19 while worn.')),
-  ...both((k) => anote(k, 'EnergyResistance', 'defense', 'Energy Resistance — absorbs the first 10 points of damage per attack from the chosen energy type.')),
-  ...both((k) => anote(k, 'ImprovedEnergyResistance', 'defense', 'Improved Energy Resistance — absorbs the first 20 points of damage per attack from the chosen energy type.')),
-  ...both((k) => anote(k, 'GreaterEnergyResistance', 'defense', 'Greater Energy Resistance — absorbs the first 30 points of damage per attack from the chosen energy type.')),
-  ...both((k) => anote(k, 'Fortificationlight', 'defense', 'Light Fortification — 25% chance to negate a critical hit or sneak attack.')),
-  ...both((k) => anote(k, 'Fortificationmoderate', 'defense', 'Moderate Fortification — 50% chance to negate a critical hit or sneak attack.')),
-  ...both((k) => anote(k, 'Fortificationheavy', 'defense', 'Heavy Fortification — 75% chance to negate a critical hit or sneak attack.')),
+  ...both((k) => anote(k, 'EnergyResistance', 'ac', 'Energy Resistance — absorbs the first 10 points of damage per attack from the chosen energy type.')),
+  ...both((k) => anote(k, 'ImprovedEnergyResistance', 'ac', 'Improved Energy Resistance — absorbs the first 20 points of damage per attack from the chosen energy type.')),
+  ...both((k) => anote(k, 'GreaterEnergyResistance', 'ac', 'Greater Energy Resistance — absorbs the first 30 points of damage per attack from the chosen energy type.')),
+  ...both((k) => anote(k, 'Fortificationlight', 'ac', 'Light Fortification — 25% chance to negate a critical hit or sneak attack.')),
+  ...both((k) => anote(k, 'Fortificationmoderate', 'ac', 'Moderate Fortification — 50% chance to negate a critical hit or sneak attack.')),
+  ...both((k) => anote(k, 'Fortificationheavy', 'ac', 'Heavy Fortification — 75% chance to negate a critical hit or sneak attack.')),
   ...both((k) => anote(k, 'GhostTouch', 'ac', 'Ghost Touch — the armour and enhancement bonus apply against incorporeal touch attacks.')),
-  ...both((k) => anote(k, 'Impervious', 'misc', 'Impervious — double the enhancement bonus to hardness and hit points.')),
   ...both((k) => anote(k, 'Mirrored', 'ac', 'Mirrored — can be used as a mirror; aids against gaze attacks and creatures that rely on sight.')),
   // The `wild` boolean flag keeps it equipped through a form that melds gear (astora-mod polymorph).
   ...both((k) => ({
@@ -122,15 +116,10 @@ const NOTES = [
   anote('armor', 'Spiritbonded', 'allSavingThrows', 'Spirit Bonded — +1 on saves against psychic spells and effects from incorporeal creatures.'),
   anote('armor', 'Bolstering', 'allSavingThrows', 'Bolstering — +2 competence on saves against a creature you have damaged this round.'),
   anote('armor', 'Trapwarding', 'ref', 'Trapwarding — luck bonus on saves and AC against traps.'),
-  anote('armor', 'Cushioned', 'misc', 'Cushioned — falling damage is reduced as if the distance were 20 ft less.'),
-  anote('armor', 'Restful', 'misc', 'Restful — 2 hours of rest suffice, and sleeping in the armour causes no fatigue.'),
-  anote('armor', 'Comfort', 'misc', 'Comfort — remains comfortable regardless of conditions; sheds dirt and sweat.'),
-  anote('armor', 'Glamered', 'misc', 'Glamered — on command, appears as ordinary clothing while retaining its properties.'),
-  anote('armor', 'Burdenless', 'misc', "Burdenless — the wearer's load is treated as lighter for encumbrance."),
-  anote('armor', 'Trackless', 'skill', 'Trackless — Survival checks to track the wearer take a −5 penalty.'),
-  anote('shield', 'ArrowCatching', 'ac', 'Arrow Catching — ranged attacks aimed at nearby allies are redirected to the wielder.'),
+  anote('armor', 'Trackless', 'skill.stealth', 'Trackless — Survival checks to track the wearer take a −5 penalty.'),
+  anote('shield', 'ArrowCatching', 'ac', 'Arrow Catching — +1 deflection to AC against ranged attacks; those aimed at nearby allies are redirected to the wielder.'),
   anote('shield', 'ArrowDeflection', 'ac', 'Arrow Deflection — once per round, deflect a ranged attack as though by Deflect Arrows.'),
-  anote('shield', 'Rebounding', 'ac', 'Rebounding — the +2 applies against thrown weapons; the shield can be thrown and returns.'),
+  anote('shield', 'Rebounding', 'ac', 'Rebounding — +2 enhancement to AC against thrown weapons; the shield can be thrown and returns.'),
   anote('shield', 'Guarding', 'ac', "Guarding — transfer some or all of the shield's enhancement bonus to an adjacent ally's AC."),
   anote('shield', 'GreaterGuarding', 'ac', "Greater Guarding — as Guarding, but any number of adjacent allies gain the shield's bonus."),
   anote('shield', 'Assiduous', 'ac', 'Assiduous — extra AC while fighting defensively or taking total defence.'),
@@ -141,10 +130,9 @@ const NOTES = [
   anote('shield', 'Bashing', 'attack', 'Bashing — a shield bash deals damage as a weapon two size categories larger.'),
   anote('shield', 'Ramming', 'attack', 'Ramming — bonuses on shield bashes and bull rush attempts made with the shield.'),
   anote('shield', 'Mastering', 'attack', 'Mastering — apply your highest weapon-training bonus to attacks with this shield.'),
-  anote('shield', 'Heraldric', 'misc', "Heraldic — counts as a banner for a cavalier's banner ability."),
-  ...both((k) => anote(k, 'Fitting', 'misc', 'Fitting — resizes itself to any creature that picks it up.')),
 ];
 
 const BUILTINS = [...SKILL_BONUSES, ...FLAT_CHANGES, ...ACP_WAIVERS, ...NOTES];
 
-for (const h of BUILTINS) registerHandler(h);
+// An ability can have both a bonus and a note, each listed on its own.
+for (const h of BUILTINS) registerHandler({ ...getHandler(h.key, h.kind), ...h });

@@ -1,6 +1,6 @@
-// The embedded "Magic Equipment" section on the weapon item sheet: build the DOM,
-// inject it after the enhancement field, and wire live-persisting controls, the
-// base-item drop zone, the cost readout, and the Apply button.
+// The embedded "Magic Equipment" section on weapon, armor, shield, and ammunition sheets, after
+// the enhancement field: live-persisting controls, the base-item drop zone, the cost readout,
+// and the Apply button. Controls carry `data-pf1me`: the sheet acts on `data-action` itself.
 
 import { MODULE_ID, isSupported, loc, MAX_ENH_EQUIVALENT, itemKind, catalogKinds, catalogGroup } from './config.mjs';
 import { getMaterial, materialsForItem, addonMaterialsForItem } from './data.mjs';
@@ -8,7 +8,8 @@ import { getConfig, setConfig, setBaseItem, clearBaseItem, getBaseCache, applyTo
 import { computeCost, computeAura } from './calc.mjs';
 import { endContext } from './ends.mjs';
 import { abilityPickerHtml, wireAbilityPicker } from './ability-picker.mjs';
-import { injectStaff, injectWeaponStaff } from './staff-sheet.mjs';
+import { registerStaffSection } from './staff-sheet.mjs';
+import { registerSheetSection } from '../common/sheet/inject.mjs';
 
 const gp = new Intl.NumberFormat();
 const gpSigned = new Intl.NumberFormat(undefined, { signDisplay: 'always' });
@@ -18,50 +19,28 @@ const gpStr = (n) => `${gp.format(cents(n))} gp`;
 const gpDelta = (n) => `${gpSigned.format(cents(n))} gp`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/** Render hook entry point. */
-export function injectSection(app, html) {
-  // Staves, and the Staff toggle on Other equipment, have their own section (§16).
-  if (injectStaff(app, html)) return;
-  // A quarterstaff, or a weapon that is a staff, gets the Staff toggle and section too (§16.15).
-  injectWeaponStaff(app, html);
-
-  const root = html?.[0] ?? html;
-  const item = app?.item ?? app?.document;
-  if (!isSupported(item) || !root) return;
-
-  // The enhancement field lives in a different place per kind; anchor to whichever
-  // this sheet has so the section lands in the same relative spot on all three.
-  // Ammunition has no enhancement field: anchor after its last ammo-only control.
-  const anchor = itemKind(item) === 'ammo' ? ammoAnchor(root) : enhAnchor(root);
-  if (!anchor) return; // field not present (unexpected) — bail quietly
-
-  // Avoid double-injection on partial re-renders. Target our own item section
-  // specifically — NOT the generic `.pf1me-section`, which the roll-bonuses bridge
-  // picker also uses (removing that here would delete the RB picker each render).
-  root.querySelector('.pf1me-item-section')?.remove();
-
-  const editable = app.isEditable !== false;
-  const section = buildSection(item, editable);
-  anchor.after(section);
-  wireEvents(section, item, app, editable);
-
-  // Fill an empty base slot from the compendium item this one was imported from. The
-  // update re-renders the sheet with the link shown.
-  if (editable) {
-    autoLinkBase(item).catch((err) => console.error(`${MODULE_ID} | auto-linking the base item failed`, err));
-  }
-}
-
-function enhAnchor(root) {
-  return root.querySelector('input[name="system.enh"], input[name="system.armor.enh"]')?.closest('.form-group') ?? null;
-}
-
-/** The loot sheet's ammo block: recovery chance, or Abundant when that hides it, or the ammo type. */
-function ammoAnchor(root) {
-  const field = root.querySelector('input[name="system.recoverChance"]')
-    ?? root.querySelector('input[name="system.abundant"]')
-    ?? root.querySelector('select[name="system.extraType"]');
-  return field?.closest('.form-group') ?? null;
+/** Register the sheet sections. Call once at `init`. */
+export function registerSections() {
+  registerStaffSection();
+  registerSheetSection({
+    id: `${MODULE_ID}.equipment`,
+    host: 'item',
+    part: 'details',
+    // The enhancement field, which a player doesn't get on an unidentified item.
+    anchor: '.form-group:has(> .form-fields > :is([name="system.enh"], [name="system.armor.enh"]))',
+    required: true,
+    when: ({ document: item }) => isSupported(item) && itemKind(item) !== 'staff',
+    render: (app) => buildSection(app.document, app.isEditable),
+    activate(app, el, { editable }) {
+      const item = app.document;
+      wireEvents(el, item, editable);
+      // Fill an empty base slot from the compendium item this one was imported from. The
+      // update re-renders the sheet with the link shown.
+      if (editable) {
+        autoLinkBase(item).catch((err) => console.error(`${MODULE_ID} | auto-linking the base item failed`, err));
+      }
+    },
+  });
 }
 
 /** Build the section element from the current config. */
@@ -72,7 +51,7 @@ function buildSection(item, editable) {
   const kind = itemKind(item) ?? 'weapon';
 
   const el = document.createElement('div');
-  el.className = `pf1me-section pf1me-item-section pf1me-${kind}`;
+  el.className = `pf1me-section pf1me-${kind}`;
 
   const materialOptions = materialOptionsHtml(item, cfg.materialKey);
   const addonOptions = addonOptionsHtml(item, cfg.materialKey, cfg.addonKey);
@@ -86,40 +65,40 @@ function buildSection(item, editable) {
 
     <div class="pf1me-baseitem form-group">
       <label class="pf1me-rename" title="${esc(loc('PF1ME.Rename.Hint'))}">
-        <input type="checkbox" data-action="rename" ${cfg.rename ? 'checked' : ''} ${disabled}/>
+        <input type="checkbox" data-pf1me="rename" ${cfg.rename ? 'checked' : ''} ${disabled}/>
         ${esc(loc('PF1ME.Rename.Label'))}
       </label>
       <label class="pf1me-rename" title="${esc(loc('PF1ME.Aura.Hint'))}">
-        <input type="checkbox" data-action="set-aura" ${cfg.setAura ? 'checked' : ''} ${disabled}/>
+        <input type="checkbox" data-pf1me="set-aura" ${cfg.setAura ? 'checked' : ''} ${disabled}/>
         ${esc(loc('PF1ME.Aura.Label'))}
       </label>
       <label class="pf1me-baselabel">${esc(loc('PF1ME.BaseItem.Label'))}</label>
-      <div class="pf1me-drop ${cfg.baseUuid ? 'linked' : ''}" data-action="drop-hint">
+      <div class="pf1me-drop ${cfg.baseUuid ? 'linked' : ''}" data-pf1me="drop-hint">
         <span class="pf1me-basename">${cfg.baseUuid ? esc(base?.name || loc('PF1ME.BaseItem.Label')) : esc(loc('PF1ME.BaseItem.Drop'))}</span>
-        ${cfg.baseUuid ? `<a class="pf1me-clear" data-action="clear-base" title="${esc(loc('PF1ME.BaseItem.Clear'))}"><i class="fas fa-times"></i></a>` : ''}
+        ${cfg.baseUuid ? `<a class="pf1me-clear" data-pf1me="clear-base" title="${esc(loc('PF1ME.BaseItem.Clear'))}"><i class="fas fa-times"></i></a>` : ''}
       </div>
     </div>
 
     <div class="pf1me-enh form-group">
       <label>${esc(loc(kind === 'armor' || kind === 'shield' ? 'PF1ME.Enh.LabelArmor' : 'PF1ME.Enh.Label'))}</label>
-      <input type="number" class="pf1me-input" data-action="enh" min="0" max="10" step="1" value="${Number(cfg.enh) || 0}" ${disabled}/>
+      <input type="number" class="pf1me-input" data-pf1me="enh" min="0" max="10" step="1" value="${Number(cfg.enh) || 0}" ${disabled}/>
     </div>
 
     ${abilityPickerHtml(cfg.abilities, `item-${item.id}`, editable, catalogKinds(kind), { group: catalogGroup(kind) })}
 
     <div class="pf1me-material form-group">
       <label>${esc(loc('PF1ME.Material.Label'))}</label>
-      <select class="pf1me-input" data-action="material" ${disabled}>${materialOptions}</select>
+      <select class="pf1me-input" data-pf1me="material" ${disabled}>${materialOptions}</select>
     </div>
 
     <div class="pf1me-addon form-group">
       <label>${esc(loc('PF1ME.Addon.Label'))}</label>
-      <select class="pf1me-input" data-action="addon" ${disabled}>${addonOptions}</select>
+      <select class="pf1me-input" data-pf1me="addon" ${disabled}>${addonOptions}</select>
     </div>
 
     <div class="pf1me-mwk form-group">
       <label>${esc(loc('PF1ME.Masterwork.Label'))}</label>
-      <input type="checkbox" data-action="masterwork" ${mwkChecked} ${mwkDisabled}/>
+      <input type="checkbox" data-pf1me="masterwork" ${mwkChecked} ${mwkDisabled}/>
     </div>
 
     ${costHtml(item, cfg, base)}
@@ -127,7 +106,7 @@ function buildSection(item, editable) {
     ${ammoHintHtml(kind)}
 
     <div class="pf1me-actions">
-      <button type="button" class="pf1me-apply" data-action="apply" ${disabled}>
+      <button type="button" class="pf1me-apply" data-pf1me="apply" ${disabled}>
         <i class="fas fa-check"></i> ${esc(loc('PF1ME.Apply'))}
       </button>
     </div>
@@ -233,7 +212,7 @@ function isMasterworkForced(cfg) {
 }
 
 /** Attach event listeners to a freshly-built section. */
-function wireEvents(section, item, app, editable) {
+function wireEvents(section, item, editable) {
   if (!editable) return;
 
   const rerenderViaFlag = (partial) => setConfig(item, partial); // triggers sheet re-render
@@ -246,8 +225,7 @@ function wireEvents(section, item, app, editable) {
     drop.addEventListener('drop', async (ev) => {
       ev.preventDefault();
       drop.classList.remove('dragover');
-      const data = foundry.applications?.ux?.TextEditor?.implementation?.getDragEventData?.(ev)
-        ?? globalThis.TextEditor?.getDragEventData?.(ev);
+      const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(ev);
       if (!data || data.type !== 'Item' || !data.uuid) return;
       const name = await setBaseItem(item, data.uuid);
       if (!name) globalThis.ui?.notifications?.warn(loc('PF1ME.BaseItem.Missing'));
@@ -256,9 +234,9 @@ function wireEvents(section, item, app, editable) {
 
   // --- delegated click actions ---
   section.addEventListener('click', async (ev) => {
-    const target = ev.target.closest('[data-action]');
+    const target = ev.target.closest('[data-pf1me]');
     if (!target || !section.contains(target)) return;
-    const action = target.dataset.action;
+    const action = target.dataset.pf1me;
 
     if (action === 'clear-base') { ev.preventDefault(); await clearBaseItem(item); return; }
 
@@ -274,9 +252,9 @@ function wireEvents(section, item, app, editable) {
 
   // --- change actions (commit-on-change, so typing doesn't thrash re-renders) ---
   section.addEventListener('change', async (ev) => {
-    const target = ev.target.closest('[data-action]');
+    const target = ev.target.closest('[data-pf1me]');
     if (!target) return;
-    const action = target.dataset.action;
+    const action = target.dataset.pf1me;
 
     if (action === 'enh') {
       let v = Math.max(0, Math.floor(Number(target.value) || 0));

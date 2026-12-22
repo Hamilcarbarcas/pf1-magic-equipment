@@ -34,15 +34,14 @@ const { staffBook, staffCastData, onStaffRollData, staffCastGate, bookListTag, r
 const { staffActionMark } = await import('../../src/scripts/staff.mjs');
 
 // -- an actor with three books, and a staff on it ----------------------------------
-const book = (cls, cl, ability, extra = {}) => ({ inUse: true, class: cls, ability, cl: { total: cl }, ...extra });
+const book = (cls, cl, ability, extra = {}) => ({ class: cls, ability, cl: { total: cl }, ...extra });
 const actor = {
   flags: {},
-  system: { attributes: { spells: { spellbooks: {
+  system: { spells: {
     primary: book('wizard', 9, 'int'),
     secondary: book('cleric', 11, 'wis'),
-    tertiary: book('arcanist', 12, 'int', { inUse: false }),
-    spelllike: book('wizard', 20, 'cha'),
-  } } } },
+    spelllike: book('_hd', 20, 'cha'),
+  } },
 };
 const rows = [
   { id: 'r1', name: 'Fireball', classes: { 'sorcerer/wizard': 3 }, school: 'evo' },
@@ -51,18 +50,18 @@ const rows = [
 ];
 const staff = {
   type: 'equipment', name: 'Staff of <Testing>', actor,
-  system: { cl: 10, equipped: true },
+  system: { cl: 10, equipped: true }, charges: 5,
   flags: { [ID]: { staff: true, staffConfig: { spells: rows } } },
   getFlag(ns, key) { return this.flags[ns]?.[key]; },
 };
 const action = (row, level, hasSave = true) => ({
-  item: staff, hasSave,
+  item: staff, hasSave, uses: { cost: '2' },
   flags: { [ID]: { staff: { row, source: 'a', level } } },
   getDC(rd) { return 10 + rd.sl + rd.ablMod + rd.staff.dc; },
 });
 const rollData = () => ({
   cl: 10, abilities: { int: { mod: 5 }, wis: { mod: 3 } },
-  attributes: { spells: { school: { evo: { cl: 2, dc: 1 }, all: { dc: 1 } } } },
+  magic: { school: { evo: { cl: 2, dc: 1 }, all: { dc: 1 } } },
   spells: { primary: { id: 'primary' }, secondary: { id: 'secondary' } },
 });
 
@@ -71,11 +70,9 @@ check('a combined list key counts', staffBook(actor, rows[0].classes)?.id === 'p
 check('highest caster level wins', staffBook(actor, rows[1].classes)?.id === 'secondary');
 check('level read from the chosen list', staffBook(actor, rows[1].classes)?.level === 3);
 check('no book when none has the spell', staffBook(actor, rows[2].classes) === null);
-check('books not in use are skipped', staffBook(actor, { arcanist: 1, wizard: 1 })?.id === 'primary');
-check('the spell-like book is skipped', staffBook({ system: { attributes: { spells: { spellbooks: {
-  spelllike: book('wizard', 20, 'cha') } } } } }, { wizard: 1 }) === null);
-check('arcanist casts from the wizard list', bookListTag(actor, 'x', { class: 'arcanist' }) === 'wizard');
-check('enhanced-links list wins', bookListTag({ flags: { 'pf1-enhanced-links': { bookLists: { x: 'druid' } } } }, 'x', { class: 'cleric' }) === 'druid');
+check('the spell-like book is skipped', staffBook({ system: { spells: { spelllike: book('_hd', 20, 'cha') } } }, { wizard: 1, _hd: 1 }) === null);
+check('arcanist casts from the wizard list', bookListTag({ class: 'arcanist' }) === 'wizard');
+check('enhanced-links list wins', bookListTag({ class: 'cleric', parent: { flags: { 'pf1-enhanced-links': { listTag: 'druid' } } } }) === 'druid');
 
 // -- cast numbers -----------------------------------------------------------------
 let cast = staffCastData(staff, { row: 'r1', level: 3 }, rollData());
@@ -102,7 +99,7 @@ let rd = rollData();
 onStaffRollData(action('r1', 3), rd);
 check('hook writes cl/sl/ablMod', rd.cl === 11 && rd.sl === 3 && rd.ablMod === 5);
 check('hook writes @staff.dc', rd.staff.dc === 2 && rd.staff.book === 'primary');
-check('hook adds @spellbook', rd.spellbook?.id === 'primary');
+check('hook adds @spellcasting', rd.spellcasting?.id === 'primary');
 check('hook recomputes the DC', rd.dc === 10 + 3 + 5 + 2, rd.dc);
 
 rd = rollData();
@@ -114,8 +111,10 @@ onStaffRollData({ flags: {}, item: staff }, rd);
 check('unmarked action untouched', rd.sl === undefined);
 
 // -- gate ---------------------------------------------------------------------------
-const use = (row, level, item = staff) => ({ shared: { action: { ...action(row, level), item } }, item });
+const use = (row, level, item = staff) => ({ action: { ...action(row, level), item }, item });
 check('on list, in hand: no prompt', (await staffCastGate(use('r1', 3))) === true && prompts.length === 0);
+
+check('out of charges: PF1 says so, no prompt', (await staffCastGate(use('r3', 4, { ...staff, charges: 1 }))) === true && prompts.length === 0);
 
 answer = 'cancel';
 check('off list: cancel stops', (await staffCastGate(use('r3', 4))) === false && prompts.length === 1);
@@ -139,7 +138,7 @@ const withActions = { ...staff, actions: new Map([['rc', { flags: { [ID]: { staf
 check('Recharge is not a use in hand', registered[0].p.usesHand(withActions, { actionId: 'rc' }) === false);
 check('a spell is a use in hand', registered[0].p.usesHand(withActions, { actionId: 'sp' }) === true && registered[0].p.usesHand(withActions, {}) === true);
 
-check('non-staff use passes', (await staffCastGate({ shared: { action: { flags: {}, item: {} } } })) === true);
+check('non-staff use passes', (await staffCastGate({ action: { flags: {}, item: {} } })) === true);
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);

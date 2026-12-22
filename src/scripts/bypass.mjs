@@ -10,13 +10,12 @@
 //
 // DR/— is a different animal: it has no types and always reduces, so the only way
 // through is to deactivate the reduction entry itself (`_processReductions` skips
-// inactive entries). That is what Smite Evil needs, and it is the same mutation
-// Nevela's suite performs for its own item-flag bypass, so the two compose.
+// inactive entries). That is what Smite Evil needs.
 //
 // Because a buff can easily be gone by the time the GM clicks "apply damage" (and
 // because the auto-apply path re-enters with cloned options), the bypass is
-// SNAPSHOTTED onto the chat message at use time and read back from there. This also
-// matches the system's own TODO about caching attack data on the message.
+// SNAPSHOTTED onto the chat message at use time and read back from there, as PF1 does
+// with the weapon's own materials.
 //
 // Defense overrides (DR, ER, and hardness bypass and reduction) ride the same snapshot
 // and edit each target's rows in the dialog directly. Their rules match pf1-defense-
@@ -153,7 +152,7 @@ export function mergeBypass(target, contribution) {
 
 /**
  * Every id that can meaningfully be granted, as `{ key, label, group }`. Built from
- * the live registries so homebrew materials registered via `pf1RegisterMaterials`
+ * the live registries so homebrew materials registered via `pf1.register.Materials`
  * appear automatically.
  * @returns {{key: string, label: string, group: string}[]}
  */
@@ -348,13 +347,12 @@ function serializeBypass(bypass) {
 /**
  * Stamp the descriptor onto the outgoing chat message.
  *
- * Written with a DOTTED key, matching how PF1 itself sets `flags.core.canPopout` on
- * `shared.chatData`: assigning a nested `flags` object here would clobber that entry
- * when the create data is expanded.
+ * Written with a DOTTED key: PF1 mixes dotted and nested flags in this data, and assigning
+ * a nested `flags` object here could clobber one when the create data is expanded.
  *
  * `byAttack` holds the fired ammo's bypass per attack index (§14.6), under `ammo`;
  * apply-damage merges the entry for the attack it was opened on.
- * @param {object} chatData  `actionUse.shared.chatData`
+ * @param {object} chatData  `actionUse.shared.messageData`
  * @param {BypassDescriptor} bypass
  * @param {Record<number, BypassDescriptor>} [byAttack]
  */
@@ -408,13 +406,13 @@ export function bypassFootnotes(bypass) {
  * fired ammo's bypass for the attack it was opened on merged in.
  */
 function snapshotFor(app) {
-  const message = app?.options?.message ?? app?.extraOptions?.message;
-  const raw = message?.getFlag?.(MODULE_ID, BYPASS_FLAG) ?? message?.flags?.[MODULE_ID]?.[BYPASS_FLAG];
+  const message = app?.options?.message;
+  const raw = message?.flags?.[MODULE_ID]?.[BYPASS_FLAG];
   if (!raw) return null;
   const { ammo, ...use } = raw;
   const b = normalizeBypass(use);
-  const index = app?.extraOptions?.attackIndex ?? app?.options?.attackIndex;
-  if (ammo && Number.isInteger(index)) mergeBypass(b, ammo[index] ?? null);
+  const index = app.options.attackIndex;
+  if (ammo && index != null) mergeBypass(b, ammo[index] ?? null);
   return hasBypass(b) ? b : null;
 }
 
@@ -435,6 +433,19 @@ function applyTypeTags(app, b) {
 }
 
 /**
+ * A weapon with an add-on material but no special material (alchemical silver): PF1 looks its
+ * add-ons up by the special material, and so finds none. Only without the material list PF1
+ * keeps on a card.
+ * @param {object} app  ApplyDamage instance
+ */
+function addAddonMaterials(app) {
+  const { action, material } = app.options;
+  if (!action || material || action.normalMaterial) return;
+  const tags = mergeBypass(emptyBypass(), { materials: [...action.addonMaterial] });
+  if (tags.materials.length) applyTypeTags(app, tags);
+}
+
+/**
  * Deactivate the DR entries this attack ignores outright. Mirrors how the reduction
  * is switched off in the dialog, so `_processReductions` skips it.
  * @param {object} app  ApplyDamage instance
@@ -445,7 +456,7 @@ function applyIgnores(app, b) {
   if (!b.ignoreAll && !b.ignoreGeneric) return false;
 
   let changed = false;
-  for (const target of [...(app.targets ?? [])]) {
+  for (const target of app.targets) {
     for (const entry of target.dr ?? []) {
       if (!b.ignoreAll && !entry.hasGeneric) continue;
       if (entry.active === false && entry.disabled === true) continue;
@@ -476,53 +487,31 @@ function consolidate(overrides) {
   return out;
 }
 
-function rowMatches(orig, row, type, kind) {
+function rowMatches(row, type, kind) {
   if (type === ANY_TYPE) return true;
   if (kind === 'dr' && type === GENERIC_DR) return !!row.hasGeneric;
-  return orig.typeIds.includes(type);
+  return row.typeIds.has(type);
 }
 
 /**
- * One DR or ER row after the attacker's overrides, recomputed from the row's original state so
- * re-asserting is idempotent. Same rules as pf1-defense-manager's Defense Override: a bypass
- * drops a matched "or" or single-type row and narrows an "and" row to its other type, skipping
- * rows above its ceiling; reductions then lower what is left.
+ * One DR or ER row after the attacker's overrides. Same rules as pf1-defense-manager's Defense
+ * Override: a bypass drops a matched row, skipping rows above its ceiling; reductions then lower
+ * what is left. PF1 keeps "10/magic and silver" as two rows, so bypassing one leaves the other.
  * @returns {boolean} whether the row changed
  */
 function overrideRow(row, kind, bypass, reduce) {
-  if (row.custom) return false; // free text: nothing to match against
-  if (!bypass.size && !reduce.size) return false;
-  const orig = (row._pf1meOrig ??= {
-    value: row.value,
-    typeIds: [...(row.typeIds ?? [])].filter(Boolean),
-  });
-
-  let typeIds = orig.typeIds;
-  let gone = false;
+  // Free text has nothing to match against. DR/— has no types either, but is marked generic.
+  if (row.custom && !row.hasGeneric) return false;
+  const before = row.value;
   for (const [type, max] of bypass) {
-    if (orig.value > max || !rowMatches(orig, row, type, kind)) continue;
-    if (kind === 'er' || type === ANY_TYPE || type === GENERIC_DR || typeIds.length < 2 || row.operator) {
-      gone = true;
-      break;
-    }
-    typeIds = typeIds.filter((t) => t !== type);
-  }
-
-  let value = orig.value;
-  for (const [type, by] of reduce) if (rowMatches(orig, row, type, kind)) value -= by;
-
-  const state = () => `${row.value}|${[...(row.typeIds ?? [])].join()}|${row.active}|${row.disabled}`;
-  const before = state();
-  row.value = Math.max(0, value);
-  if (typeIds !== orig.typeIds) {
-    row.typeIds = new Set(typeIds);
-    row.types = [...typeIds];
-  }
-  if (gone) {
+    if (row.value > max || !rowMatches(row, type, kind)) continue;
     row.active = false;
     row.disabled = true;
+    return true;
   }
-  return before !== state();
+  for (const [type, by] of reduce) if (rowMatches(row, type, kind)) row.value -= by;
+  row.value = Math.max(0, row.value);
+  return row.value !== before;
 }
 
 /**
@@ -532,12 +521,10 @@ function overrideRow(row, kind, bypass, reduce) {
  */
 function overrideHardness(target, bypass, reduce) {
   const h = target.hardness;
-  if (!h || (!bypass.size && !reduce.size)) return false;
-  const orig = (h._pf1meOrig ??= { effective: h.effective ?? 0 });
-  if (!orig.effective) return false;
+  if (!h?.effective || (!bypass.size && !reduce.size)) return false;
 
   const ceiling = bypass.size ? Math.max(...bypass.values()) : -Infinity;
-  let effective = orig.effective <= ceiling ? 0 : orig.effective;
+  let effective = h.effective <= ceiling ? 0 : h.effective;
   if (effective) for (const by of reduce.values()) effective -= by;
   effective = Math.max(0, effective);
 
@@ -551,17 +538,17 @@ function overrideHardness(target, bypass, reduce) {
 }
 
 /**
- * Apply the snapshot's DR, ER, and hardness overrides to every target, or just one.
+ * Apply the snapshot's DR, ER, and hardness overrides to every target.
  * @returns {object[]} the targets that changed
  */
-function applyOverrides(app, b, only = null) {
+function applyOverrides(app, b) {
   if (!b.overrides?.length) return [];
   const { bypass, reduce } = consolidate(b.overrides);
   const changed = [];
-  for (const target of only ? [only] : [...(app.targets ?? [])]) {
+  for (const target of app.targets) {
     let hit = false;
     for (const row of target.dr ?? []) hit = overrideRow(row, 'dr', bypass.dr, reduce.dr) || hit;
-    for (const row of target.eres ?? []) hit = overrideRow(row, 'er', bypass.er, reduce.er) || hit;
+    for (const row of target.er ?? []) hit = overrideRow(row, 'er', bypass.er, reduce.er) || hit;
     hit = overrideHardness(target, bypass.hardness, reduce.hardness) || hit;
     if (hit) changed.push(target);
   }
@@ -571,14 +558,9 @@ function applyOverrides(app, b, only = null) {
 /**
  * Install the apply-time wrappers. Called once at `setup`.
  *
- * Three seams, all additive:
- *  - `_evaluateAttack` — add the type tags while the app is still deciding defaults.
- *  - `_prepareTargets` — switch off ignored DR entries (targets exist by then).
- *  - `_getTargetDamageOptions` — re-assert both, idempotently, immediately before the
- *    reduction is handed off. This is what makes the feature survive modules that
- *    rebuild the app's state after construction: Nevela's suite clears `materials`
- *    and rebuilds `target.dr` from scratch when its damage-type priority list is
- *    configured (it no-ops when that list is empty).
+ * Two seams, both additive and each running once as the app opens:
+ *  - `_evaluateAttack`: add the type tags while the app is still deciding defaults.
+ *  - `_prepareTargets`: switch off ignored DR entries (targets exist by then).
  * @param {(path: string, fn: Function) => void} registerWrapper
  */
 export function patchApplyDamage(registerWrapper) {
@@ -590,6 +572,7 @@ export function patchApplyDamage(registerWrapper) {
   registerWrapper('pf1.applications.ApplyDamage.prototype._evaluateAttack', function (wrapped, ...args) {
     const result = wrapped(...args);
     try {
+      addAddonMaterials(this);
       const b = snapshotFor(this);
       if (b) applyTypeTags(this, b);
     } catch (err) {
@@ -605,27 +588,12 @@ export function patchApplyDamage(registerWrapper) {
       if (b) {
         const ignored = applyIgnores(this, b);
         const overridden = applyOverrides(this, b);
-        const refresh = ignored ? [...(this.targets ?? [])] : overridden;
+        const refresh = ignored ? [...this.targets] : overridden;
         for (const target of refresh) this._refreshTarget(target.uuid);
       }
     } catch (err) {
       console.error('pf1-magic-equipment | DR bypass (ignore) failed', err);
     }
     return result;
-  });
-
-  registerWrapper('pf1.applications.ApplyDamage.prototype._getTargetDamageOptions', function (wrapped, target, ...rest) {
-    try {
-      const b = snapshotFor(this);
-      if (b) {
-        applyTypeTags(this, b);
-        const ignored = applyIgnores(this, b);
-        const overridden = target ? applyOverrides(this, b, target).length > 0 : false;
-        if ((ignored || overridden) && target?.uuid) this._refreshTarget(target.uuid);
-      }
-    } catch (err) {
-      console.error('pf1-magic-equipment | DR bypass (re-assert) failed', err);
-    }
-    return wrapped(target, ...rest);
   });
 }

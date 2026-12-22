@@ -6,7 +6,7 @@ import { MODULE_ID } from './config.mjs';
 import { HOMEBREW_MATERIALS } from '../data/homebrew.mjs';
 
 /**
- * Register our materials. The registry fires `pf1RegisterMaterials` with itself as
+ * Register our materials. The registry fires `pf1.register.Materials` with itself as
  * the argument while it builds itself; `register(namespace, id, value)` is the
  * base-registry API.
  *
@@ -24,7 +24,7 @@ import { HOMEBREW_MATERIALS } from '../data/homebrew.mjs';
  * "hidden but still working" behaviour belongs.
  */
 export function registerMaterials() {
-  Hooks.on('pf1RegisterMaterials', (registry) => {
+  Hooks.on('pf1.register.Materials', (registry) => {
     for (const mat of HOMEBREW_MATERIALS) {
       const { _id, ...rest } = mat;
       try {
