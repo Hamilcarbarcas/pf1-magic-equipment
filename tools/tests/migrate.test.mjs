@@ -16,6 +16,9 @@ const run = async (items, options = { dryRun: false }) => { game.items = items; 
 {
   let n = 0;
   pf1.utils.internal = { addWithUniqueId(parent, data) { const id = `new${n++}`; parent[id] = data; return id; } };
+  class BaseItemModel { static migrateData(source) { if (source.links?.charges) source._pending = { ...source._pending, charges: source.links.charges }; return source; } }
+  class FeatModel extends BaseItemModel { static migrateData(source) { return super.migrateData(source); } }
+  pf1.models.item = { abstract: { BaseItemModel } };
   keepIds();
   const fn = pf1.utils.internal.addWithUniqueId;
   keepIds();
@@ -23,6 +26,11 @@ const run = async (items, options = { dryRun: false }) => { game.items = items; 
   const out = {};
   equal('ids kept, unusable and repeated ones replaced',
     [{ _id: 'abc' }, { _id: 'abc' }, { text: 'x' }, { _id: 'a b' }].map((d) => fn(out, d)), ['abc', 'new0', 'new1', 'new2']);
+  const pending = (source) => FeatModel.migrateData(source)._pending;
+  equal('an empty charge link list leaves nothing pending', pending({ links: { charges: [] } }), undefined);
+  equal('nor does one already saved', pending({ _pending: { charges: [] } }), undefined);
+  equal('other pending conversions stay', pending({ links: { charges: [] }, _pending: { changes: true } }), { changes: true });
+  equal('real links stay for PF1', pending({ links: { charges: [{ uuid: 'x' }] } }), { charges: [{ uuid: 'x' }] });
 }
 
 // -- a +1 flaming cold iron longsword: v13 wrote 10,330 gp ------------------------------------------
